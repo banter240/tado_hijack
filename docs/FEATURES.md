@@ -30,10 +30,7 @@ Until a header arrives, remaining is the guess `100` and the limit is `0`.
 
 `API_QUOTA_STANDARD` (`1000`) is used once: the first full poll runs only when the header limit is at least 1000. `API_QUOTA_PROXY` (`3000`) is never read. A proxy URL does not select a built-in allowance. It raises the minimum automatic interval to 120 seconds (otherwise the floor is 5 seconds, default configured minimum 20) and it is the only mode that applies jitter.
 
-Published numbers, so a header has a source:
-
-- Tado help center, 27 January 2026: 100 requests/day, and 20,000 with Auto-Assist or AI Assist. <https://help.tado.com/en/articles/12165739-limitation-for-rest-api-usage>
-- Tado on r/tado, 26 May 2026: they maintain 1,000 requests/day and plan to reduce that further. Auto-Assist and AI Assist stay at 20,000. <https://www.reddit.com/r/tado/comments/1to1f0n/important_update_api_rate_limits_the_home/>
+Published numbers, so a header has a source — see [QUOTA_100.md](QUOTA_100.md) (Tado help center 27 January 2026 and r/tado 26 May 2026, links there).
 
 The integration does not switch behavior between those figures. When `q=` changes, the interval changes. A counted 100-call day, and the settings that keep it inside the header, are in [QUOTA_100.md](QUOTA_100.md).
 

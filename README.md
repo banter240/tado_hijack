@@ -51,7 +51,7 @@ V2, V3 Classic, and Tado X.
 
 Tado Hijack is the cloud integration for a Tado account. Remove the official Home Assistant Tado integration before you add this one. Both poll the same account.
 
-The heating climate is created in HomeKit (V3) or Matter (Tado X). The entities are on the Hijack device. Do not remove that Tado HomeKit or Matter integration, or the clone is gone. The zone is a Hijack device too: schedules, hot water, indoor climate, and the source selects. Polling and command batching follow the limit in the last `RateLimit-Policy` header.
+The heating climate is created in HomeKit (V3) or Matter (Tado X). The entities are on the Hijack device — see the warning box in [Installation](#installation) for why that Tado HomeKit or Matter integration must stay. The zone is a Hijack device too: schedules, hot water, indoor climate, and the source selects. Polling and command batching follow the limit in the last `RateLimit-Policy` header.
 
 > [!NOTE]
 > **High API Usage is Expected:**
@@ -64,11 +64,11 @@ The heating climate is created in HomeKit (V3) or Matter (Tado X). The entities 
 - **Auto API Quota:** Dynamically adjusts polling intervals based on your remaining daily API calls and detects your account's specific reset time.
 - **Command Batching:** Classic zones in one window share one call. Tado X is one call per room, or one quick action when the whole heating batch matches.
 - **Multi-Generation Support:** Full support for V2 (GW bridges), V3 Classic (HomeKit), and Tado X (Matter) within a unified architecture.
-- **Several homes:** One account can hold more than one home, on V2, V3 Classic, and Tado X. Setup logs in, you pick one, and the next home is another add with its own login. All entities are scoped to their home's config entry (unique IDs carry the entry ID), so zone/device numbers never collide across homes.
-- **Reverse linking:** HomeKit or Matter entities are on the Hijack device. Keep the Tado HomeKit or Matter integration, or the clone is gone. [Created in HomeKit or Matter](#created-in-homekit-or-matter).
+- **Several homes:** One account can hold more than one home, on V2, V3 Classic, and Tado X. Each home is its own config entry with its own login — [how](#installation).
+- **Reverse linking:** HomeKit or Matter entities are on the Hijack device. The Tado HomeKit or Matter integration must stay — [why](#created-in-homekit-or-matter).
 - **Indoor Climate Sensors:** Calculates dew point, absolute humidity, and mold risk per zone.
 - **Offset from an external temperature:** A linked sensor is compared with the TRV and the offset is written. Off until you choose an interval. [How it runs](#offset-from-an-external-temperature).
-- **External window contact:** A binary sensor per zone turns the room off and resumes the schedule afterwards. [Handler](#external-window-sensor-handler-all-generations).
+- **External window contact:** Per-zone open/close handling that turns the room off and resumes afterwards. [Handler](#external-window-sensor-handler-all-generations).
 - **Offline TRV recovery:** The last intent is applied again when a HomeKit or Matter climate returns. [Details](#offline-trv-recovery-homekit-and-matter).
 - **Night-Savings (Economy Window):** Slows down polling during the night to save API calls for daytime use.
 
@@ -176,7 +176,7 @@ The heating climate is created in HomeKit or in Matter.
 
 Hijack matches the cloud serial (`VA…`) to that device. Matter matches `serial_number`, identifiers with the `SERIAL_` prefix (`SERIAL_VA…`), or the device name. The entities are on the Hijack device. Child lock, offset, battery, and connection are there too.
 
-Do not remove the Tado HomeKit or Matter integration. Those Hijack entities are a clone of it. Remove that integration and the clone is gone. [Why both devices stay](#why-do-i-still-see-a-hijack-trv-and-a-homekitmatter-trv).
+The entities live on the Hijack device, cloned from that HomeKit or Matter device — keep that integration. [Why both devices stay](#why-do-i-still-see-a-hijack-trv-and-a-homekitmatter-trv).
 
 <br>
 
@@ -250,7 +250,7 @@ Tado's API limits are restrictive. That's why Tado Hijack uses a **Zero-Waste Po
 | Action              |  Cost  | Frequency     | Description                              | Detailed API Calls                                                                     |
 | :------------------ | :----: | :------------ | :--------------------------------------- | :------------------------------------------------------------------------------------- |
 | **Zone Poll**       | **1**  | Adaptive      | HVAC, Valve %, Humidity.                 | v3: `GET /homes/{id}/zoneStates`<br>X: `GET hops…/rooms` (**+1** `programmer/domesticHotWater/state` when hot water is installed — budget planning counts the poll as 1) |
-| **Presence Poll**   | **1**  | 12h (Default) | Home/Away presence state.                | **Both gens:** `GET my.tado.com/api/v2/homes/{id}/state` (not Hops)                    |
+| **Presence Poll**   | **1**  | 12h (Default) | Home/Away presence state.                | **Both gens:** classic v2 API (not Hops)                    |
 | **Hardware Sync**   | **2** / **1** | 24h (Default) | Syncs battery, firmware and the device list. | v3: `GET /zones` + `GET /devices`<br>X: `GET hops…/roomsAndDevices` (**1**, no caps API) |
 | **Capabilities**    | **0–N** | Configurable, default 24h | Classic zone capabilities (temp range, modes). Stored locally. Checked on the hardware sync. | v3: **1 GET `/capabilities` per zone** when the copy is older than `capabilities_refresh_interval` (default 86400s, same as the hardware sync). `0` refetches only a zone with no copy. 604800s (7 days) fits a 100-call day. No bulk endpoint. A button or `manual_poll` still refetches. X: no caps API |
 | **Refresh Zones**   | **1–2**  | On Demand     | Updates zone/device metadata.            | v3: zones + devices<br>X: `roomsAndDevices`                                            |
@@ -419,7 +419,7 @@ Tado Hijack is now an **official HACS integration**! No custom repository needed
 | **Heating circuits**               | `Off`     | Classic homes. A Tado X home is not read yet. Off spends nothing. On: one list call. Room reads and the select appear only when that list has two or more drivers. |
 | **Replay Cloud-Only On Recovery**  | `On`      | See [Offline TRV recovery](#offline-trv-recovery-homekit-and-matter). |
 | **Attach to HomeKit / Matter**     | `Off`     | Puts child lock, offset, battery, and connection on the HomeKit or Matter TRV. The clone stays off while this is on. |
-| **Reverse link onto Hijack**       | `On`      | The HomeKit (V3) or Matter (Tado X) entities are on the Hijack device. Do not remove that integration, or the clone is gone. |
+| **Reverse link onto Hijack**       | `On`      | The HomeKit (V3) or Matter (Tado X) entities are on the Hijack device. That integration must stay — [why](#created-in-homekit-or-matter). |
 | **Queue and delay resume schedule** | `On`    | Window close and window-timeout end. Behavior is in the window section below.                                                                                                                                                                              |
 | **Resume schedule batch window**   | `120s`    | How long those cloud resumes wait so nearby rooms share one batch. `0` sends on the next pass.                                                                                                                                                             |
 | **Offset threshold cooldown**      | `300` s   | After a threshold-mode offset write, wait this long before another one. A calibration that waited for an open window also waits until this cooldown has passed. |
@@ -1062,7 +1062,7 @@ The library logger is `tadoasync`. Add `tadoasync: debug` to also see the raw cl
 
 ### Where are my climate entities and current temperature?
 
-The heating climate is on the Hijack device. It was created in HomeKit (V3) or Matter (Tado X). Do not remove that integration, or the clone is gone. Classic air conditioning is always a Hijack climate. Full cloud mode adds a Hijack heating climate, and a V2 gateway needs that mode.
+The heating climate is on the Hijack device, created in HomeKit (V3) or Matter (Tado X) — keep that integration. Classic air conditioning is always a Hijack climate. Full cloud mode adds a Hijack heating climate, and a V2 gateway needs that mode.
 
 See [Full Cloud Mode](#full-cloud-mode-all-generations).
 

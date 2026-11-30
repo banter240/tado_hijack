@@ -104,8 +104,7 @@ graph TD
 
 `helpers/reset_window_tracker.py` — "Tracks quota reset patterns and learns the actual reset window."
 
-- Observes reset events; each reset is stored with the last header observation that still saw the old quota, so the honest reset window is known. A learned window is confirmed only after `API_RESET_PATTERN_THRESHOLD = 2` consistent entries whose windows intersect inside a single arc on the daily UTC minute cycle (history: 5 events, stored in UTC so DST never shifts the learned hour); the learned time is the arc midpoint, rounded to the half hour. Single outliers or pattern breaks trim the history instead of touching a confirmed window (outlier protection).
-- Until a pattern is confirmed, the default hour (`API_RESET_DEFAULT_UTC_HOUR = 11` UTC) is used.
+- Observes reset events and learns the daily reset window from honest observation intervals — the full mechanics (window intersection, arc midpoint, outlier protection) are in [DESIGN.md](DESIGN.md#reset-window-learning-resetwindowtracker).
 - The learned/default expected hour feeds `quota_math` budget distribution and the ±1 h reset safe window.
 
 ### `PropertyManager`
@@ -185,7 +184,7 @@ Two complementary utilities bridging Tado's cloud and Home Assistant's local reg
 
 ### `TadoRequestHandler`
 
-`helpers/tado_request_handler.py` — hijacks tadoasync's internal request logic for every classic/Energy-IQ call: browser-mimicry headers, transparent proxy routing, rate-limit header capture (feeding both `RateLimitManager` sources), timeout and 204 handling. Failed calls are not retried; an HTTP 429 is raised as a rate-limit error carrying the sanitized `Retry-After`, and the coordinator backs the poll off for that delay. Quota is conserved through batching and adaptive polling instead of retries.
+`helpers/tado_request_handler.py` — hijacks tadoasync's internal request logic for every classic/Energy-IQ call. Details (browser mimicry, proxy routing, rate-limit capture, 429 handling) are in [COMPATIBILITY.md](COMPATIBILITY.md#4-tadorequesthandler-browser-mimicry--proxy).
 
 ---
 
