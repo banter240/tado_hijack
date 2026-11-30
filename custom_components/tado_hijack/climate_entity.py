@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.climate import (
     ClimateEntity,
@@ -37,6 +37,7 @@ from .helpers.legacy_shim import NativeLegacyShimMixin
 from .helpers.logging_utils import get_redacted_logger
 from .helpers.parsers import (
     get_ac_capabilities,
+    parse_heating_power_pct,
     parse_schedule_temperature,
 )
 from .helpers.zone_utils import cloud_reading_is_live, zone_follows_cloud_schedule
@@ -252,6 +253,9 @@ class TadoClimateEntity(
                     )
                 return result
 
+        if state is not None and getattr(state, "boost_mode", None) is not None:
+            return float(self._attr_max_temp)
+
         if (last_temp := self._get_last_state("target_temperature")) is not None:
             return float(last_temp)
 
@@ -321,7 +325,8 @@ class TadoClimateEntity(
         if (temperature := kwargs.get(ATTR_TEMPERATURE)) is None:
             return
 
-        rounded_temp = round(float(temperature))
+        step = self.target_temperature_step or 1.0
+        rounded_temp = round(float(temperature) / step) * step
         self._store_last_state("target_temperature", float(rounded_temp))
 
         # For AC zones, we must pass the current mode to avoid validation errors
@@ -437,9 +442,8 @@ class TadoAirConditioning(TadoClimateEntity):
                 if hasattr(ac_p, "value"):
                     return str(ac_p.value) == POWER_ON
             # Heating power check (both v3 and Tado X)
-            if h_p := getattr(state.activity_data_points, "heating_power", None):
-                if hasattr(h_p, "percentage"):
-                    return float(h_p.percentage) > 0
+            if (pct := parse_heating_power_pct(state)) is not None:
+                return pct > 0
 
         if current_temp is None or target_temp is None:
             return False
@@ -667,11 +671,6 @@ class TadoHeating(TadoClimateEntity):
     _attr_min_temp = PROTECTION_MODE_TEMP
     _attr_max_temp = TEMP_MAX_HEATING
     _attr_target_temperature_step = TEMP_STEP_HEATING
-    _attr_hvac_modes: ClassVar[list[HVACMode]] = [  # type: ignore[misc]
-        HVACMode.OFF,
-        HVACMode.HEAT,
-        HVACMode.AUTO,
-    ]
 
     def __init__(
         self, coordinator: TadoDataUpdateCoordinator, zone_id: int, zone_name: str
@@ -685,6 +684,7 @@ class TadoHeating(TadoClimateEntity):
             default_temp=TEMP_DEFAULT_HEATING,
             min_temp=PROTECTION_MODE_TEMP,
         )
+        self._attr_hvac_modes = [HVACMode.OFF, HVACMode.HEAT, HVACMode.AUTO]
         self._attr_unique_id = (
             f"{coordinator.config_entry.entry_id}_climate_heating_{zone_id}"
         )
@@ -720,9 +720,8 @@ class TadoHeating(TadoClimateEntity):
 
         # Heating power from API
         if hasattr(state, "activity_data_points") and state.activity_data_points:
-            if h_p := getattr(state.activity_data_points, "heating_power", None):
-                if hasattr(h_p, "percentage"):
-                    return float(h_p.percentage) > 0
+            if (pct := parse_heating_power_pct(state)) is not None:
+                return pct > 0
 
         if current_temp is None or target_temp is None:
             return False
