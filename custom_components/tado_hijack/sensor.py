@@ -17,12 +17,14 @@ from .const import (
 )
 from .definitions import home_mode_room_attributes
 from .entity import (
+    TadoDeviceEntity,
     TadoGenericEntityMixin,
     TadoHomeEntity,
     TadoZoneEntity,
 )
 from .helpers.entity_setup import async_setup_generic_platform
 from .helpers.logging_utils import get_redacted_logger
+from .helpers.state_patcher import override_timing_attributes
 from .models import TadoEntityDefinition
 
 if TYPE_CHECKING:
@@ -46,6 +48,7 @@ async def async_setup_entry(
         {
             "home": TadoGenericHomeSensor,
             "zone": TadoGenericZoneSensor,
+            "device": TadoGenericDeviceSensor,
         },
     )
     coordinator: TadoDataUpdateCoordinator = entry.runtime_data
@@ -84,6 +87,30 @@ class TadoGenericHomeSensor(TadoHomeEntity, TadoGenericEntityMixin, SensorEntity
         return attrs
 
 
+class TadoGenericDeviceSensor(TadoDeviceEntity, TadoGenericEntityMixin, SensorEntity):
+    """Generic sensor for Device scope."""
+
+    def __init__(
+        self,
+        coordinator: TadoDataUpdateCoordinator,
+        definition: TadoEntityDefinition,
+        device: Any,
+        zone_id: int,
+    ) -> None:
+        """Initialize the generic device sensor."""
+        TadoDeviceEntity.__init__(
+            self,
+            coordinator,
+            cast(str, definition["translation_key"]),
+            device.serial_no,
+            device.short_serial_no,
+            device.device_type,
+            zone_id,
+            device.current_fw_version,
+        )
+        TadoGenericEntityMixin.__init__(self, definition)
+
+
 class TadoGenericZoneSensor(TadoZoneEntity, TadoGenericEntityMixin, SensorEntity):
     """Generic sensor for Zone scope."""
 
@@ -108,10 +135,16 @@ class TadoGenericZoneSensor(TadoZoneEntity, TadoGenericEntityMixin, SensorEntity
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """The linked window contacts, when this sensor is that list."""
+        """Expose linked window contacts or the active overlay timer."""
         attrs: dict[str, Any] = dict(super().extra_state_attributes or {})
         if self._definition["key"] == WINDOW_CONTACTS:
             attrs["contacts"] = self.coordinator.window_controller.zone_window_contacts(
                 self._zone_id
             )
+        elif (
+            self._definition["key"] == "zone_mode"
+            and f"zone_{self._zone_id}" not in self.coordinator.api_manager.pending_keys
+        ):
+            zone = self.coordinator.data.zone_states.get(str(self._zone_id))
+            attrs |= override_timing_attributes(zone)
         return attrs
