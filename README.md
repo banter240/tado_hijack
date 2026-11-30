@@ -88,7 +88,7 @@ The heating climate is created in HomeKit (V3) or Matter (Tado X). The entities 
 | **Heating power**                  |      ❌       |      ❌      |    zone % from the poll |
 | **Hot Water**                      |      ✅       |      ❌      | v3: temp. X: no temp    |
 | **Smart Schedules Switch**         |      ✅       |      ❌      |       ✅ **Yes**        |
-| **AC Pro (Fan/Swing)**             |      ✅       |      ❌      |    ✅ **v3 only**       |
+| **AC Pro (Fan/Swing)**             |      ✅       |      ❌      |   ✅ **Classic only**   |
 | **Child Lock / OWD / Early**       |      ✅       |      ❌      |       ✅ **Yes**        |
 | **Indoor Climate Sensors**         |      ❌       |      ❌      |  ✅ **All Gens**        |
 | **Offset from external temp**      |      ❌       |      ❌      |  linked sensor, then a write |
@@ -174,7 +174,7 @@ The heating climate is created in HomeKit or in Matter.
 - **Tado X:** pair the bridge in the **Matter** integration.
 - **V2:** no local device. That home uses [Full Cloud Mode](#full-cloud-mode-all-generations).
 
-Hijack matches the cloud serial (`VA…`) to that device. Matter matches `serial_number` or `serial_VA…`. The entities are on the Hijack device. Child lock, offset, battery, and connection are there too.
+Hijack matches the cloud serial (`VA…`) to that device. Matter matches `serial_number`, identifiers with the `SERIAL_` prefix (`SERIAL_VA…`), or the device name. The entities are on the Hijack device. Child lock, offset, battery, and connection are there too.
 
 Do not remove the Tado HomeKit or Matter integration. Those Hijack entities are a clone of it. Remove that integration and the clone is gone. [Why both devices stay](#why-do-i-still-see-a-hijack-trv-and-a-homekitmatter-trv).
 
@@ -249,7 +249,7 @@ Tado's API limits are restrictive. That's why Tado Hijack uses a **Zero-Waste Po
 
 | Action              |  Cost  | Frequency     | Description                              | Detailed API Calls                                                                     |
 | :------------------ | :----: | :------------ | :--------------------------------------- | :------------------------------------------------------------------------------------- |
-| **Zone Poll**       | **1**  | Adaptive      | HVAC, Valve %, Humidity.                 | v3: `GET /homes/{id}/zoneStates`<br>X: `GET hops…/rooms` (+ DHW if installed)          |
+| **Zone Poll**       | **1**  | Adaptive      | HVAC, Valve %, Humidity.                 | v3: `GET /homes/{id}/zoneStates`<br>X: `GET hops…/rooms` (**+1** `programmer/domesticHotWater/state` when hot water is installed — budget planning counts the poll as 1) |
 | **Presence Poll**   | **1**  | 12h (Default) | Home/Away presence state.                | **Both gens:** `GET my.tado.com/api/v2/homes/{id}/state` (not Hops)                    |
 | **Hardware Sync**   | **2** / **1** | 24h (Default) | Syncs battery, firmware and the device list. | v3: `GET /zones` + `GET /devices`<br>X: `GET hops…/roomsAndDevices` (**1**, no caps API) |
 | **Capabilities**    | **0–N** | Configurable, default 24h | Classic zone capabilities (temp range, modes). Stored locally. Checked on the hardware sync. | v3: **1 GET `/capabilities` per zone** when the copy is older than `capabilities_refresh_interval` (default 86400s, same as the hardware sync). `0` refetches only a zone with no copy. 604800s (7 days) fits a 100-call day. No bulk endpoint. A button or `manual_poll` still refetches. X: no caps API |
@@ -263,7 +263,7 @@ _Notes:_
 - **Restart** (after the first run): `GET /me` + zoneStates + presence + zones + devices. Zone capabilities (temp min/max, AC modes) are stored locally. There is **no bulk capabilities endpoint** (1 GET per zone). A stored copy refreshes on `capabilities_refresh_interval` (default 24h, checked during the hardware sync). `0` fetches a zone only when it has no copy. `button.refresh_capabilities`, the per-room `refresh_capability`, and `manual_poll` type `capabilities` / `all` still refetch. Auto Quota reserves that interval as `capabilities_total` (not as zone-poll cost). Classic early start stays on the switch. A GET runs only when that state is unknown, and on a full refresh.
 - **Presence is always the classic v2 API** for both v3 Classic and Tado X (`/state`, `/presenceLock`). Hops `roomsAndDevices` does **not** include home/away.
 - **Refresh token:** when Tado rotates it, Hijack writes the new token to the config entry immediately. A later poll writes again only if the stored value differs.
-- Room/device control for Tado X uses the Hops API (`hops.tado.com`). See [Generation Support](#generation-support-v3-classic--tado-x).
+- Room/device control for Tado X uses the Hops API (`hops.tado.com`). See [Generation Support](#generation-support-v2-v3-classic--tado-x).
 - Default presence poll is 12h → **~2 calls/day**. Manual refresh / set still costs 1 call each.
 
 <br>
@@ -384,7 +384,7 @@ Tado Hijack is now an **official HACS integration**! No custom repository needed
 
 > [!IMPORTANT]
 > **Hardware Generation:**
-> Select your generation during setup based on your physical bridge: IB01/GW01 = **v3 Classic**, IB02 or PR04 = **Tado X**. If unsure, choose v3 Classic (most common). See [Generation Support](#generation-support-v3-classic--tado-x) for feature differences.
+> Select your generation during setup based on your physical bridge: IB01/GW01 = **v3 Classic**, IB02 or PR04 = **Tado X**. If unsure, choose v3 Classic (most common). See [Generation Support](#generation-support-v2-v3-classic--tado-x) for feature differences.
 >
 > **Do not remove the Tado HomeKit or Matter integration.** V3 needs HomeKit Device with the Tado bridge paired. Tado X needs Matter. The Hijack entities are a clone of that device. Remove the integration and the clone is gone. A V2 gateway has no HomeKit device and uses Full Cloud Mode. Remove only the official Tado cloud integration.
 
