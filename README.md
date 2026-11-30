@@ -315,7 +315,7 @@ Not all API calls are created equal. Tado Hijack optimizes everything, but physi
 | **State Control** | Target Temp, Turn Off All, Resume Schedule, Hot Water Power, AC Fan | **FUSED**     | Classic overlay: **1**. Tado X: [Services](#services) |
 | **Global Mode**   | Home/Away Presence                                                  | **DIRECT**    | **1 Call**                                    |
 | **Zone Config**   | Early Start, Open Window, Dazzle Mode                               | **DEBOUNCED** | **1 Call per Zone** (Sequentially executed)   |
-| **Device Config** | Child Lock, Temperature Offset                                      | **DEBOUNCED** | **1 Call per Device** (Sequentially executed) |
+| **Device Config** | Child Lock, Temperature Offset                                      | **DEBOUNCED** | **1 Call per Device** (Classic; Tado X can fuse child lock and a queued offset into one PATCH) |
 
 <br>
 
