@@ -746,10 +746,9 @@ are rolled back.
 
 The manager uses observed headers. `API_QUOTA_STANDARD = 1000` only gates
 the first full poll (it runs when `q=` is at least 1000). `API_QUOTA_PROXY
-= 3000` is unused. Tado's help center (27 January 2026) publishes 100/day
-and 20,000 for Auto-Assist and AI Assist. Tado's r/tado post on 26 May 2026
-says they maintain 1,000/day and plan to reduce that further. Neither
-figure is a mode switch in this code.
+= 3000` is unused. The published rate-limit figures (and their sources)
+live in [QUOTA_100.md](QUOTA_100.md) — neither figure is a mode switch in
+this code.
 
 Why aggressive batching? Every bulk overlay saves N-1 calls, device fusion
 saves 1 call, quick action inference saves N-1 calls. At scale these savings
