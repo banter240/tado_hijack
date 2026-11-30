@@ -12,6 +12,7 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    API_QUOTA_STANDARD,
     CAPABILITY_INSIDE_TEMP,
     CONF_API_PROXY_URL,
     CONF_AUTO_API_QUOTA_PERCENT,
@@ -437,7 +438,7 @@ def _create_definition(
     scope: str,
     value_fn: Any,
     icon: str | None = None,
-    device_class: SensorDeviceClass | None = None,
+    device_class: SensorDeviceClass | BinarySensorDeviceClass | None = None,
     state_class: SensorStateClass | None = None,
     unit: str | None = None,
     entity_category: EntityCategory | None = None,
@@ -547,6 +548,8 @@ def create_home_sensor(
     state_class: SensorStateClass | None = None,
     unit: str | None = None,
     entity_category: EntityCategory | None = None,
+    supported_generations: set[str] | None = None,
+    is_supported_fn: Any = None,
 ) -> TadoEntityDefinition:
     """Create a sensor for the Tado Home (global scope)."""
     return _create_definition(
@@ -559,6 +562,8 @@ def create_home_sensor(
         state_class=state_class,
         unit=unit,
         entity_category=entity_category,
+        supported_generations=supported_generations,
+        is_supported_fn=is_supported_fn,
     )
 
 
@@ -603,6 +608,29 @@ def create_diagnostic_zone_sensor(
         unit=unit,
         entity_category=EntityCategory.DIAGNOSTIC,
         supported_zone_types=supported_zone_types,
+        supported_generations=supported_generations,
+        unique_id_suffix=unique_id_suffix,
+    )
+
+
+def create_device_sensor(
+    key: str,
+    value_fn: Any,
+    icon: str | None = None,
+    entity_category: EntityCategory | None = None,
+    is_supported_fn: Any | None = None,
+    supported_generations: set[str] | None = None,
+    unique_id_suffix: str | None = None,
+) -> TadoEntityDefinition:
+    """Create a sensor for a Tado Device."""
+    return _create_definition(
+        key=key,
+        platform="sensor",
+        scope="device",
+        value_fn=value_fn,
+        icon=icon,
+        entity_category=entity_category,
+        is_supported_fn=is_supported_fn,
         supported_generations=supported_generations,
         unique_id_suffix=unique_id_suffix,
     )
@@ -693,6 +721,11 @@ def _is_connected(state: Any) -> bool:
     return isinstance(state, str) and state == "CONNECTED"
 
 
+def _get_mounting_state(c: Any, serial: str) -> str | None:
+    """mountingStateWithError from the device list, or None."""
+    return getattr(c.devices_meta.get(serial), "mounting_state_with_error", None)
+
+
 def create_bridge_binary_sensor(
     key: str,
     value_fn: Any,
@@ -733,6 +766,34 @@ def _get_flow_auto_adaptation(c: Any) -> bool | None:
     if ft is None or ft.auto_adaptation is None:
         return None
     return bool(ft.auto_adaptation.enabled)
+
+
+def _get_current_flow_temperature(c: Any) -> float | None:
+    """Return the current auto-adapted flow temperature.
+
+    With auto adaptation on, Tado lowers the configured max flow temperature
+    based on outdoor conditions; this is the value the Tado app shows.
+    ``None`` while adaptation is off (no adapted value exists) — the
+    effective value then equals ``max_flow_temperature``.
+    """
+    ft = _get_flow_temp_settings(c)
+    if ft is None or ft.auto_adaptation is None:
+        return None
+    value = ft.auto_adaptation.max_flow_temperature
+    return float(value) if value is not None else None
+
+
+def _find_boiler_flow_temp(c: Any) -> tuple[float, str] | None:
+    """First zone reporting a boiler flow temperature, with its zone id."""
+    for zid, state in (c.data.zone_states or {}).items():
+        flow = getattr(state, "boiler_flow_temp", None)
+        if flow is not None:
+            return float(flow), str(zid)
+    return None
+
+
+def _boiler_flow_supported(c: Any) -> bool:
+    return _find_boiler_flow_temp(c) is not None
 
 
 def _get_flow_temp_min(c: Any, _ctx: Any = None) -> float:
@@ -1328,6 +1389,25 @@ ENTITY_DEFINITIONS: Final[list[TadoEntityDefinition]] = [
         device_class=SensorDeviceClass.ENUM,
         icon="mdi:home-thermometer",
     ),
+    create_home_sensor(
+        key="boiler_flow_temperature",
+        value_fn=lambda c: (found := _find_boiler_flow_temp(c)) and found[0],
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        unit=UnitOfTemperature.CELSIUS,
+        icon="mdi:water-boiler",
+        is_supported_fn=_boiler_flow_supported,
+    ),
+    create_home_sensor(
+        key="current_flow_temperature",
+        value_fn=_get_current_flow_temperature,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        unit=UnitOfTemperature.CELSIUS,
+        icon="mdi:water-boiler",
+        supported_generations={GEN_X},
+        is_supported_fn=_flow_temp_supported,
+    ),
     create_home_binary_sensor(
         key="heating_demand",
         value_fn=_parse_home_heating_demand,
@@ -1605,6 +1685,17 @@ ENTITY_DEFINITIONS: Final[list[TadoEntityDefinition]] = [
         unique_id_suffix="mode",
     ),
     create_zone_sensor(
+        key="temperature",
+        value_fn=lambda c, zid: _get_zone_sensor_data(
+            c, zid, "inside_temperature", "celsius"
+        ),
+        unit=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        supported_zone_types={ZONE_TYPE_HEATING, ZONE_TYPE_AIR_CONDITIONING},
+        unique_id_suffix="temp",
+    ),
+    create_zone_sensor(
         key="humidity",
         value_fn=lambda c, zid: _get_zone_sensor_data(c, zid, "humidity"),
         unit="%",
@@ -1648,6 +1739,23 @@ ENTITY_DEFINITIONS: Final[list[TadoEntityDefinition]] = [
         is_supported_fn=lambda c, zid: c.config_entry.data.get(
             CONF_FEATURE_MOLD_DETECTION, DEFAULT_FEATURE_MOLD_DETECTION
         ),
+    ),
+    create_zone_binary_sensor(
+        key="cloud_open_window",
+        supported_generations={GEN_CLASSIC, GEN_X},
+        value_fn=lambda c, zid: bool(
+            (state := c.data.zone_states.get(str(zid)))
+            and (
+                # X reports a flag; classic only attaches the openWindow
+                # object while a detection is active.
+                getattr(state, "open_window_detected", False)
+                or getattr(state, "open_window_attr", None) is not None
+            )
+        ),
+        device_class=BinarySensorDeviceClass.WINDOW,
+        supported_zone_types={ZONE_TYPE_HEATING},
+        unique_id_suffix="cloud_open_window",
+        is_supported_fn=lambda c, _zid: c.rate_limit.limit >= API_QUOTA_STANDARD,
     ),
     create_zone_binary_sensor(
         key="mold_risk",
@@ -1967,6 +2075,14 @@ ENTITY_DEFINITIONS: Final[list[TadoEntityDefinition]] = [
         device_class=BinarySensorDeviceClass.CONNECTIVITY,
         entity_category=EntityCategory.DIAGNOSTIC,
         unique_id_suffix="conn",
+    ),
+    create_device_sensor(
+        key="mounting_state",
+        value_fn=_get_mounting_state,
+        icon="mdi:tune",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        is_supported_fn=lambda c, serial: _get_mounting_state(c, serial) is not None,
+        supported_generations={GEN_CLASSIC},
     ),
     create_bridge_binary_sensor(
         key="cloud_connection",
