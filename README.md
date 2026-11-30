@@ -188,7 +188,7 @@ Do not remove the Tado HomeKit or Matter integration. Those Hijack entities are 
 
 - **🚿 Professional Hot Water Platform:** Native `water_heater` entity. v3: `auto` / `heat` / `off` plus a target temperature. Tado X: `auto` / `heat` / `off` via `programmer/domesticHotWater`, no temperature. `heat` is a boost. A service duration or `next_block` is held locally and then returns to the previous schedule, or to off when the programmer was forced off.
 - **❄️ AC Pro Features:** Precise Fan Speed and Swing (Horizontal/Vertical) selection.
-- **📅 Schedule Transparency:** View the target temperature of your active Smart Schedule directly via the `auto_target_temperature` attribute while in `auto` mode (available for Heating, AC and Hot Water).
+- **📅 Schedule Transparency:** View the target temperature of your active Smart Schedule directly via the `auto_target_temperature` attribute while in `auto` mode (available for Heating and AC climates).
 - **🕵️‍♂️ Expert-Level Error Capturing:** Captures the actual response body from Tado\'s API (e.g. _"temperature must not be null"_), giving precise feedback for troubleshooting.
 - **🔥 Valve Opening Insight:** View the percentage of how far your valves are open (updated during state polls).
 - **🔋 Real Battery Status:** See the actual health of every valve.
@@ -626,6 +626,8 @@ Global controls for the home. Classic links them to the Internet Bridge. Tado X 
 | `button.tado_{home}_boost_all_zones` | Button | cloud | One bulk call. Classic overlay at 25°C. Tado X is `quickActions/boost` with no temperature in the body. |
 | `button.tado_{home}_full_manual_poll` | Button | cloud | **Expensive:** Forced sync of metadata, states, offsets, away temps, active timetable types (classic), and weekly plans (1 GET per compatible zone for each of those; no bulk timetable/plan endpoint). |
 | `sensor.tado_{home}_api_limit` | Sensor | cloud | Limit from the last `RateLimit-Policy` header. `0` until a header arrives. |
+| `sensor.tado_{home}_boiler_flow_temperature` | Sensor | cloud | Boiler flow temperature (°C) rescued from the zone poll. Created when any zone reports a flow temperature. |
+| `sensor.tado_{home}_current_flow_temperature` | Sensor | cloud | **Tado X OpenTherm:** Auto-adapted flow temperature. Only exists while Flow Temperature Optimization is on; `unknown` while adaptation is off. |
 | `sensor.tado_{home}_api_remaining` | Sensor | cloud | **API Gold:** Your remaining daily call budget. |
 | `sensor.tado_{home}_api_status` | Sensor | cloud | Real-time health (`connected`, `throttled`, `rate_limited`). |
 | `sensor.tado_{home}_home_mode` | Sensor | cloud | Aggregate zone mode across all heating/AC zones: `schedule`, `manual`, `boost`, `off`, or `mixed` (zones differ). When `mixed`, attributes name the rooms: `on_schedule` is the room list still following the schedule, `off_schedule` maps each other room to `manual`, `off`, or `boost`. |
@@ -644,8 +646,8 @@ Advanced monitoring sensors in the diagnostics of that same home device:
 **Quota Reset Learning (NEW in v5.0):**
 - `sensor.quota_reset_last` - Last observed reset timestamp
 - `sensor.quota_reset_next` - Predicted next reset (learned pattern)
-- `sensor.quota_reset_expected_window` - Learned reset window in the Home Assistant time zone (e.g. "17:30 (learned)"). The minute is :30 of the UTC hour.
-- `sensor.quota_reset_pattern_confidence` - Pattern confidence (`default` until two consecutive resets share a UTC hour, then `learned`)
+- `sensor.quota_reset_expected_window` - Learned reset window in the Home Assistant time zone (e.g. "17:30 (learned)"). Internally the learned/default minute is normalized to :00 or :30 UTC; the displayed local time shifts with your time zone.
+- `sensor.quota_reset_pattern_confidence` - Pattern confidence (`default` until two consecutive resets land in overlapping minutes of the same UTC hour window, then `learned`)
 - `sensor.quota_reset_history_count` - Number of observed resets
 
 **Polling Intervals:**
@@ -668,7 +670,7 @@ Advanced monitoring sensors in the diagnostics of that same home device:
 - `sensor.outdoor_weather_entity` - Configured outdoor weather entity ID
 - `sensor.ventilation_ah_threshold` - Configured ventilation AH threshold (g/m³)
 - `sensor.scan_interval` - Base scan interval (seconds)
-- `sensor.tado_generation` - Detected hardware ("Tado X" or "Tado Classic (v3)")
+- `sensor.tado_generation` - Detected hardware ("Tado X" or "Classic")
 - `sensor.proxy_url`, `sensor.proxy_token` - Proxy configuration status
 - `sensor.log_level` - Current logging level
 - `sensor.quota_safety_reserve` - Configured safety reserve calls
@@ -679,6 +681,12 @@ Advanced monitoring sensors in the diagnostics of that same home device:
 - `binary_sensor.feature_dew_point` - Dew Point feature flag status
 - `binary_sensor.feature_mold_detection` - Mold Detection feature flag status
 - `binary_sensor.fetch_extended_data` - Extended data fetching status
+- `binary_sensor.feature_flow_temperature_optimization` - Flow Temperature Optimization flag status
+- `binary_sensor.recovery_cloud_replay` - Replay Cloud-Only On Recovery status
+- `binary_sensor.log_version_prefix` - Log version-prefix status
+- `sensor.window_resume_batch`, `sensor.window_resume_batch_s` - Window-resume batching toggle and window length (s)
+- `sensor.offset_cal_window_settle_s`, `sensor.offset_cal_send_cooldown_s` - Offset calibration settle and write-cooldown (s)
+- `sensor.outdoor_temp_entity`, `sensor.outdoor_humidity_entity` - Split outdoor temperature/humidity source entity IDs (shown when configured)
 
 **Manual Refresh Buttons:**
 - `button.refresh_metadata` - Force hardware sync (zones/devices)
@@ -726,6 +734,8 @@ Zone-level controls. Many of these are cloud-only features that HomeKit does not
 | `number.target_temperature` | Number | cloud | **HW & AC:** Set target temperature for hot water (follows the room default overlay termination) or AC zones. |
 | `number.away_temperature` | Number | cloud | **v3 Only:** Set away mode temperature. |
 | `select.zone_temp_source` | Select | local | Temperature for dew point, mold, and offset calibration. Chain: [sources](#zone-temperature--humidity-sources-all-generations). |
+| `select.zone_offset_cal_interval` | Select | local | **Zone override** of the home calibration slot: same options as the home select, plus `inherit` (use the home setting). |
+| `number.zone_offset_cal_spread_threshold` | Number | local | **Zone override** of the minimum delta; `0` clears the override and falls back to the home value. |
 | `button.calibrate_offset` | Button | cloud | **Config:** Calibrate this room's TRV offset against the linked `zone_temp_source` now. 1 write per measuring device in the room that needs a change, and a GET only when no offset is known. |
 | `button.refresh_capability` | Button | cloud | **Config:** Refetch this zone's capabilities (1 GET; no bulk endpoint). |
 | `select.zone_humidity_source` | Select | local | Humidity for those sensors. Same section. |
@@ -747,7 +757,7 @@ Zone-level controls. Many of these are cloud-only features that HomeKit does not
 | `sensor.next_schedule_mode` | Sensor | local | **Planning:** `HEATING` or `OFF` at that change. |
 | `sensor.next_time_block_start` | Sensor | local | **Planning:** Start of the next block, including a block with the same setting. |
 | `button.resume_schedule` | Button | cloud | Force resume schedule (stateless). **Supports heating and AC zones** (all generations). |
-| `attribute.auto_target_temperature` | Metadata | local | **Transparency:** Current schedule setpoint visible in attributes during `auto` mode (Heating, AC & HW). |
+| `attribute.auto_target_temperature` | Metadata | local | **Transparency:** Current schedule setpoint visible in attributes during `auto` mode (Hijack heating and AC climates; not on the hot-water entity). |
 
 <br>
 
@@ -775,6 +785,7 @@ Hardware-specific entities. They stay on the Hijack device. With attach on, they
 | `switch.child_lock` | Switch | hybrid | Toggle Child Lock on the device. |
 | `switch.dazzle_mode` | Switch | cloud | **v3 Only:** Control display brightness/behavior. |
 | `number.temperature_offset` | Number | hybrid | Interactive temperature calibration (-10 to +10°C). |
+| `sensor.mounting_state` | Sensor | cloud | **v3 Only (diagnostic):** Raw `mountingStateWithError` from the device poll (e.g. `CALIBRATED`). Only created when the device reports one. |
 | `button.identify` | Button | cloud | **Full Cloud Only:** Identify device (ring/check). |
 
 <br>
@@ -915,6 +926,8 @@ data:
 
 `plan` is the same blocks keyed by day (`monday`, `monday_to_friday`, ...). Event description in the calendar UI is that day's JSON.
 
+Instead of inline `blocks`, pass a Home Assistant `schedule` helper entity via `schedule_entity: schedule.my_heating` (mutually exclusive with `blocks` — one of the two is required). With `geolocation_override: true`, uncovered block gaps repeat the last block instead of switching to power OFF, like the Tado app's geolocation fallback.
+
 <br>
 
 
@@ -1035,6 +1048,8 @@ logger:
     custom_components.tado_hijack: debug
 ```
 
+The library logger is `tadoasync`. Add `tadoasync: debug` to also see the raw classic v2 request layer.
+
 <br>
 
 ---
@@ -1108,7 +1123,7 @@ Looking for more technical details or want to contribute?
 - Provider pattern and generation abstraction (TadoV3 vs TadoX executors)
 - Generation-specific API layers (my.tado.com vs hops.tado.com)
 - Duck typing strategy for data model compatibility
-- Feature matrix comparing v3 Classic and Tado X implementations
+- Generation abstraction layers with executors and mappers per generation (see the feature comparison at the top of the README)
 - API layer architecture with mermaid diagrams
 
 <br>
