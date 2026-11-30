@@ -12,6 +12,7 @@
 [![Dev Process](https://img.shields.io/badge/Dev_Process-AI_Assisted-8957e5?style=for-the-badge)](#ai-disclosure)
 
 [![Discord](https://img.shields.io/discord/1460909918482858060?logo=discord&logoColor=white&style=for-the-badge&color=5865F2)](https://discord.gg/kxUsjHyxfT)
+[![Fluxer Members](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Ffluxer.com%2Fapi%2Fv1%2Finvites%2Ft5LNln9X&query=%24.member_count&label=Fluxer%20Members&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI%2BPHBhdGggZD0iTTIxIDExLjVhOC4zOCA4LjM4IDAgMCAwLS45LTMuNzQgOC4zNyA4LjM3IDAgMCAxLTkuNDIgMS42MiA4LjM4IDguMzggMCAwIDAtLjkuMTMiIi8%2BPHBhdGggZD0iTTQuMjQgMi4yNmMuNS0xLjM2IDEuODUtMi4xNyAzLjM4LTIuMTcgMi4wOS4wMyAzLjc1IDEuMjUgNC4zNyAyLjQ4LjU0IDEuMDkgMi4zNyAxLjMxIDMuMzkuMjlhMS41IDEuNSAwIDAgMSAyLjIgMi4yYy0uNDIuNDItLjkyLjgtMS41MyAxLjEyLTIuMzkgMS4yLTMuOTkgMS44LTUuNzMgMS45NGExMCAxMCAwIDAgMS0yLjI1LS4xNiAxMiAxMiAwIDAgMS0yLjAzLS41OGMtMy4xNC0xLjIzLTQuOS0yLjIyLTQuOTMtMy4wNmExMy4wNSAxMy4wNSAwIDAgMSAzLjQ5LTMuNVoiLz48L3N2Zz4%3B&style=for-the-badge&color=ff7a00)](https://fluxer.gg/t5LNln9X)
 [![Discussions](https://img.shields.io/github/discussions/banter240/tado_hijack?style=for-the-badge&logo=github&color=7289DA)](https://github.com/banter240/tado_hijack/discussions)
 [![Open Issues](https://img.shields.io/github/issues/banter240/tado_hijack?style=for-the-badge&color=red&logo=github)](https://github.com/banter240/tado_hijack/issues)
 [![Stars](https://img.shields.io/github/stars/banter240/tado_hijack?style=for-the-badge&color=yellow&logo=github)](https://github.com/banter240/tado_hijack/stargazers)
@@ -427,7 +428,7 @@ Tado Hijack is now an **official HACS integration**! No custom repository needed
 | **Debounce Time**                  | `5s`      | **Batching Window:** Fuses actions into single calls.                                                                                                                                                                                                      |
 | **Refresh After Resume**           | `On`      | After a queued resume, an extra poll runs for air conditioning and classic hot water. A heating resume does not add that poll. Tado X hot water polls after the programmer call either way. |
 | **Throttle Threshold**             | `20`      | Remaining under this number slows periodic polling to 15 minutes. Status becomes `throttled`. Remaining at 0 is `rate_limited`. Polling waits for the reset only when Disable Polling When Throttled is on. `0` never throttles. |
-| **Simulated Daily Limit (Experimental)** | `0` (Off) | **Testing only:** pretend the account limit is this value. Consumed calls come from the real headers, so a real quota reset also refills the simulated budget. Values above the real limit are clamped down to it. |
+| **Simulated Daily Limit (Experimental)** | `0` (Off) | **Testing only:** pretend the account limit is this value. Consumed calls come from the real headers, so a real quota reset also refills the simulated budget. Values above the real limit are clamped down to it. Reset detection and window learning always follow the real headers (see [FEATURES.md](docs/FEATURES.md)). |
 | **Quota Safety Reserve**           | `2`       | **Reset Window Bridge:** API calls reserved from quota percentage for the ±1h window around the expected reset time. Distributed evenly during the window to bridge uncertainty when reset time varies (e.g., 11:05 vs 11:30 UTC). Set to 0 to disable (not recommended). |
 | **Disable Polling When Throttled** | `Off`     | Stop periodic polling entirely when throttled.                                                                                                                                                                                                             |
 | **API Proxy URL**                  | `None`    | **Advanced:** URL of local `tado-api-proxy` workaround.                                                                                                                                                                                                    |
@@ -567,8 +568,16 @@ The tracker reads the current entity state at mapping time and watches the entit
 > - Tado on r/tado, 26 May 2026: they maintain 1,000 requests/day and plan to reduce that further. Auto-Assist and AI Assist stay at 20,000
 > - On V3 and Tado X, leave the climate created in HomeKit or Matter. Reverse linking shows it on the Hijack device. Spend the header budget on schedules, presence, hot water, and hardware settings
 >
+> **What full cloud mode costs:**
+> - Polling stays exactly the same — zone states, presence and hardware metadata are fetched either way; the mode only decides where the climate entity reads from
+> - Control writes (target temperature, on/off) leave the free local HomeKit/Matter path and become cloud calls: roughly 1 call per interaction
+> - Softeners: writes are debounced (5 s default) and merged, so slider drags collapse into one call; on Tado X an identical change across all rooms is one house-wide call; the first setpoint per zone after a restart costs one extra GET (default overlay rule, cached afterwards)
+> - Diagnostics count user actions separately from polling — watch the API remaining sensor for a day to see your real interaction cost
+> - While full cloud mode is on, the _Attach to HomeKit / Matter_ and _Reverse link onto Hijack_ toggles are ignored (the local entity paths are off); turning full cloud mode off re-enables them
+>
 > **Configuration:**
 > - Enable during setup: Config Flow → **Full Cloud Mode** toggle
+> - Or switch anytime: Configure → **Features** section (re-add not needed; per-zone links survive)
 
 <br>
 
@@ -725,6 +734,8 @@ Zone-level controls. Many of these are cloud-only features that HomeKit does not
 | `select.horizontal_swing` | Select | cloud | **v3 AC Only:** Horizontal swing control (ON/OFF or position modes). |
 | `sensor.zone_mode` | Sensor | cloud | **Mode:** Current operating mode: `schedule`, `manual`, `boost`, `off`. Classic: boost detected via 25°C setpoint. Tado X: native boost field. Heating and AC zones only. |
 | `sensor.heating_power` | Sensor | cloud | Zone heating power % from the room poll. |
+| `binary_sensor.cloud_open_window` | Binary Sensor | cloud | `ON` while Tado's own open-window detection is active in the zone/room, from the regular zone poll (no extra API calls). Tado X reads `openWindow.activated`; classic zones attach the `openWindow` object only while a detection runs. Only created when the daily API limit is at least 1000 — on a tight budget the zone poll is slower than the short detection window (see docs/QUOTA_100.md). |
+| `sensor.temperature` | Sensor | cloud | Cloud zone temperature (°C) from the zone poll. In full cloud mode this is the only standalone temperature entity for the zone. |
 | `sensor.humidity` | Sensor | cloud | Cloud zone humidity. |
 | `sensor.dew_point` | Sensor | local | **Climate:** Dew point (°C), Magnus, from the temperature and humidity chains above. Enabled via _Dew Point Sensor_. |
 | `sensor.mold_risk_level` | Sensor | local | **Climate:** Mold risk level: `none` / `low` / `medium` / `high`. Uses dew point spread — cold-but-dry rooms correctly show `none`. Enabled via _Mold Risk Sensors_ feature flag. |
@@ -739,6 +750,8 @@ Zone-level controls. Many of these are cloud-only features that HomeKit does not
 | `attribute.auto_target_temperature` | Metadata | local | **Transparency:** Current schedule setpoint visible in attributes during `auto` mode (Heating, AC & HW). |
 
 <br>
+
+**Override timing:** The zone mode sensor exposes `override_termination` while Tado reports an active override. `MANUAL` means it stays in effect until you resume the schedule. When Tado supplies a deadline, `override_expires_at` contains its ISO 8601 timestamp. Tado X additionally exposes `remaining_time_in_seconds` on the same poll. These attributes use the existing zone poll.
 
 > [!NOTE]
 > **Schedule Planning Sensors:**
@@ -796,7 +809,7 @@ For advanced automation, use these services. All manual control services feature
 > **Post-action polling (`refresh_after`):**
 >
 > - A queued resume polls again only for air conditioning and classic hot water. A heating resume does not add that poll.
-> - A classic `duration` waits until the timer ends. `next_block` and `presence` do not poll early.
+> - Classic room timers poll at expiry. With `refresh_after: true`, they also share a zone poll after the write to read Tado's confirmed deadline. `next_block` and `presence` do not poll early.
 > - Tado X hot water does not use the flag. Resume, boost, and off each poll after the programmer call. A duration hold sends at once, so that poll runs at once, again on the 50-minute boost, and again when the hold ends.
 
 <br>
