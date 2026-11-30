@@ -189,3 +189,6 @@ testing_config/
 # AI Workspace (Vibe/Claude/Gemini)
 dev
 local
+
+# AI workspace (not project source)
+opencode.jsonc
