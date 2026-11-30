@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -28,7 +28,7 @@ from .helpers.device_link import (
     home_device_identifier,
     zone_device_identifier,
 )
-from .helpers.device_linker import get_local_device
+from .helpers.device_linker import get_local_device, get_zone_device_link
 from .models import TadoEntityDefinition
 
 
@@ -112,6 +112,15 @@ if TYPE_CHECKING:
 
 class TadoDefinitionMixin:
     """Mixin for entities based on TadoEntityDefinition."""
+
+    # HA declares these as optional class attrs; annotations keep __init__
+    # assignments from narrowing the type.
+    _attr_icon: Any
+    _attr_device_class: Any
+    _attr_state_class: Any
+    _attr_native_unit_of_measurement: Any
+    _attr_entity_category: Any
+    _attr_entity_registry_enabled_default: Any
 
     def __init__(self, definition: TadoEntityDefinition) -> None:
         """Initialize the definition mixin."""
@@ -269,10 +278,20 @@ class TadoStateMemoryMixin(RestoreEntity):
         return attrs
 
 
-class TadoEntity(CoordinatorEntity):
+class TadoEntity(CoordinatorEntity["TadoDataUpdateCoordinator"]):
     """Base class for Tado Hijack entities."""
 
     _attr_has_entity_name = True
+
+    # Set by zone/device subclasses.
+    _zone_id: int
+    _serial_no: str
+
+    if TYPE_CHECKING:
+        # From TadoDefinitionMixin in generic entity classes.
+        _definition: TadoEntityDefinition
+
+        def _get_unique_id_suffix(self) -> str: ...
 
     # Default entity_id configuration (can be overridden by subclasses)
     _entity_id_prefix: str = "tado"
@@ -333,7 +352,7 @@ class TadoEntity(CoordinatorEntity):
     @property
     def tado_coordinator(self) -> TadoDataUpdateCoordinator:
         """Return the coordinator."""
-        return cast("TadoDataUpdateCoordinator", self.coordinator)
+        return self.coordinator
 
     @property
     def unique_id(self) -> str | None:
@@ -343,7 +362,7 @@ class TadoEntity(CoordinatorEntity):
 
         # Only use dynamic unique_id for generic entities with a definition
         if not hasattr(self, "_definition"):
-            return cast(str | None, self._attr_unique_id)
+            return self._attr_unique_id
 
         suffix = self._get_unique_id_suffix()
         scope = self._definition.get("scope")
@@ -610,28 +629,20 @@ class TadoDeviceEntity(TadoEntity):
             raise RuntimeError("Config entry not available")
 
         model_name = DEVICE_TYPE_MAP.get(self._device_type, self._device_type)
-        try:
-            via_device_id = dr.async_get_device_id_by_identifier(
-                self.coordinator.hass,
-                zone_device_identifier(
-                    self.coordinator.config_entry.entry_id, self._zone_id
-                ),
-                config_entry_id=self.coordinator.config_entry.entry_id,
-            )
-        except ValueError:
-            via_device_id = None
 
-        info = DeviceInfo(
+        return DeviceInfo(
             identifiers={device_identifier(self._serial_no)},
             name=f"tado {model_name} {self._short_serial}",
             manufacturer="Tado",
             model=model_name,
             sw_version=self._fw_version,
             serial_number=self._serial_no,
+            **get_zone_device_link(
+                self.coordinator.hass,
+                self.coordinator.config_entry.entry_id,
+                self._zone_id,
+            ),
         )
-        if via_device_id is not None:
-            info["via_device_id"] = via_device_id
-        return info
 
     @property
     def _tado_entity_id(self) -> str:

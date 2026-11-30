@@ -21,11 +21,10 @@ from homeassistant.util import dt as dt_util
 from tadoasync import Tado, TadoError
 
 if TYPE_CHECKING:
-    from tadoasync.models import Device, Zone
+    from tadoasync.models import Device
 
     from . import TadoConfigEntry
     from .helpers.client import TadoHijackClient
-    from .lib.tadox_models import HopsRoomSnapshot
 
 from .const import (
     BOOST_MODE_TEMP,
@@ -99,6 +98,7 @@ from .const import (
     TEMP_DEFAULT_AC,
     TEMP_DEFAULT_HEATING,
     TEMP_DEFAULT_HOT_WATER,
+    TERMINATION_MANUAL,
     THROTTLE_RECOVERY_INTERVAL_S,
     TIMETABLE_SELECT_MIXED,
     TIMETABLE_SEVEN_DAY,
@@ -113,7 +113,7 @@ from .helpers.api_manager import TadoApiManager
 from .helpers.auth_manager import AuthManager
 from .helpers.availability_tracker import AvailabilityTracker
 from .helpers.data_manager import TadoDataManager, UnifiedDataProvider
-from .helpers.device_linker import get_climate_entity_id
+from .helpers.device_linker import get_climate_entity_id, update_serial_aliases
 from .helpers.entity_resolver import EntityResolver
 from .helpers.event_handlers import TadoEventHandler
 from .helpers.hot_water_duration import (
@@ -412,7 +412,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
         else:
             self.action_provider = TadoV3ActionProvider(self)
 
-        self.zones_meta: dict[int, Zone | HopsRoomSnapshot] = {}
+        self.zones_meta: dict[int, Any] = {}
         self.devices_meta: dict[str, Device] = {}
         self.bridges: list[Device] = []
         self._climate_to_zone: dict[str, int] = {}
@@ -420,6 +420,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
         self._polling_calls_today = 0
         self._last_quota_reset: datetime | None = None
         self._last_remaining: int | None = None
+        self._last_observed: datetime | None = None
         self._force_next_update: bool = False
         self._last_ac_swing: dict[int, str] = {}
 
@@ -461,6 +462,9 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
             remaining = counters.get("last_remaining")
             if isinstance(remaining, int):
                 self._last_remaining = remaining
+            observed = counters.get("last_observed")
+            if isinstance(observed, str):
+                self._last_observed = dt_util.parse_datetime(observed)
             _LOGGER.debug(
                 "Restored quota counters: %d calls today, last remaining %s",
                 self._polling_calls_today,
@@ -479,8 +483,11 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
 
         plan_data = await self.storage.async_get("schedule_blocks_cache")
         if plan_data:
-            self.data_manager.schedule_blocks_cache.update(
-                {int(k): v for k, v in plan_data.items()}
+            restored_plans = {int(k): v for k, v in plan_data.items()}
+            self.data_manager.schedule_blocks_cache.update(restored_plans)
+            _LOGGER.debug(
+                "Restored zone plan cache for %d zone(s)",
+                len(restored_plans),
             )
         caps_data = await self.storage.async_get("capabilities_cache")
         if isinstance(caps_data, dict) and caps_data:
@@ -542,6 +549,10 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
     def get_away_config(self, zone_id: int) -> float | None:
         """Return the away temperature for a zone."""
         return self.data_manager.away_cache.get(zone_id)
+
+    def zone_states_age(self) -> float | None:
+        """Seconds since room states last arrived, None before the first."""
+        return self.data_manager.zone_states_age()
 
     async def async_get_capabilities(self, zone_id: int) -> Any:
         """Return capabilities for a zone."""
@@ -692,6 +703,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
         """Copy zones, devices, and bridges from the fetch that just finished."""
         self.zones_meta = self.data_manager.zones_meta
         self.devices_meta = self.data_manager.devices_meta
+        update_serial_aliases(self.devices_meta)
         entry = self.config_entry
         if entry is not None:
             from .helpers.device_linker import drop_absent_registry
@@ -951,7 +963,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
 
         self.poll_scheduler.schedule_reset_poll(delay, self._on_reset_poll)
 
-    def _detect_quota_reset(self) -> bool:
+    def _detect_quota_reset(self, stamp_observation: bool = True) -> bool:
         """Detect quota reset by monitoring any increase in remaining quota.
 
         Since quota only decreases through usage, any upward movement
@@ -959,9 +971,10 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
         reset times, independent of time-of-day.
         """
         reset = False
+        # Real headers only: the simulated limit must not fake or mask a reset.
         if check_quota_reset(
-            limit=self.rate_limit.limit,
-            remaining=self.rate_limit.remaining,
+            limit=self.rate_limit.header_limit,
+            remaining=self.rate_limit.header_remaining,
             last_remaining=self._last_remaining,
         ):
             reset = True
@@ -969,7 +982,9 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
             self._last_quota_reset = reset_time
             self._polling_calls_today = 0
 
-            self.reset_tracker.record_reset(reset_time)
+            self.reset_tracker.record_reset(
+                reset_time, observed_after=self._last_observed
+            )
             self._save_reset_tracker()
             self._schedule_reset_poll()
             if self._refresh_plans_after_reset:
@@ -979,14 +994,19 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
             _LOGGER.info(
                 "Quota reset detected! remaining: %d/%d (%d -> %d), "
                 "expected window: %s",
-                self.rate_limit.remaining,
-                self.rate_limit.limit,
+                self.rate_limit.header_remaining,
+                self.rate_limit.header_limit,
                 self._last_remaining,
-                self.rate_limit.remaining,
+                self.rate_limit.header_remaining,
                 expected,
             )
 
-        self._last_remaining = self.rate_limit.remaining
+        if stamp_observation:
+            # Only a real fetch guarantees fresh headers; the local sync path
+            # may still read the previous response, and stamping it later
+            # would push the learning window past the true reset.
+            self._last_observed = dt_util.now()
+        self._last_remaining = self.rate_limit.header_remaining
         self._save_quota_counters()
         return reset
 
@@ -998,6 +1018,9 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
                 {
                     "polling_calls_today": self._polling_calls_today,
                     "last_remaining": self._last_remaining,
+                    "last_observed": self._last_observed.isoformat()
+                    if self._last_observed
+                    else None,
                 },
             )
         )
@@ -1208,7 +1231,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
                 remaining=self.rate_limit.remaining,
             )
             self.data.api_status = self.rate_limit.api_status
-        if self._detect_quota_reset():
+        if self._detect_quota_reset(stamp_observation=False):
             self._maybe_calibrate_offsets_on_reset()
         if not silent:
             self.async_update_listeners()
@@ -2786,11 +2809,11 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
         if duration and duration > 0:
             self._schedule_expiry_poll(duration * 60)
 
-        is_timed_overlay = bool(
-            duration or overlay_mode in (OVERLAY_NEXT_BLOCK, "presence")
-        )
-
-        if refresh_after and not is_timed_overlay:
+        if (
+            refresh_after
+            and overlay_mode not in (OVERLAY_NEXT_BLOCK, "presence")
+            and (not duration or self.generation == GEN_CLASSIC)
+        ):
             self._schedule_queued_refresh()
 
     def supports_temperature(self, zone_id: int) -> bool:
@@ -2923,6 +2946,10 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
 
     async def async_default_termination(self, zone_id: int) -> dict[str, Any]:
         """Room default, read once per zone. Until next block when unread."""
+        if self.generation == GEN_X:
+            # defaultOverlay only exists on the v2 API; the TADO_MODE fallback
+            # from a failed read would be rejected by manualControl.
+            return {"typeSkillBasedApp": TERMINATION_MANUAL}
         cached = self._default_termination.get(zone_id)
         if cached is not None:
             return dict(cached)
