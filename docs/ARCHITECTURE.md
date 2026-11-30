@@ -65,7 +65,7 @@ graph TD
 
 `helpers/data_manager.py` — "Handles fast/slow polling tracks and metadata caching."
 
-- Multi-track polling: zones (fast), presence (default 12 h), slow hardware metadata (default 24 h), capabilities, offset, timetable/schedule tracks. Classic early start is read from the switch. A GET runs only when that state is unknown, or on a full refresh.
+- Multi-track polling: zones (fast), presence (default 12 h), slow hardware metadata (default 24 h), capabilities, offset, away config, timetable/schedule tracks. Classic early start is read from the switch. A GET runs only when that state is unknown, or on a full refresh.
 - Each unit of work is a `PollTask(cost, coroutine)` — costs feed quota accounting and `estimate_daily_reserved_cost()`.
 - Tracks allow-lists for selective refresh (targeted polls), plus cache invalidation via timestamp flags.
 - Produces `UnifiedTadoData` through the injected `UnifiedDataProvider` (V3 or X mapper).
@@ -104,7 +104,7 @@ graph TD
 
 `helpers/reset_window_tracker.py` — "Tracks quota reset patterns and learns the actual reset window."
 
-- Observes reset events; a learned window is confirmed only after 2 consecutive resets at the same hour (history: 5 events, stored in UTC so DST never shifts the learned hour). Single resets or pattern breaks do not touch the confirmed window (outlier protection).
+- Observes reset events; each reset is stored with the last header observation that still saw the old quota, so the honest reset window is known. A learned window is confirmed only after `API_RESET_PATTERN_THRESHOLD = 2` consistent entries whose windows intersect inside a single arc on the daily UTC minute cycle (history: 5 events, stored in UTC so DST never shifts the learned hour); the learned time is the arc midpoint, rounded to the half hour. Single outliers or pattern breaks trim the history instead of touching a confirmed window (outlier protection).
 - Until a pattern is confirmed, the default hour (`API_RESET_DEFAULT_UTC_HOUR = 11` UTC) is used.
 - The learned/default expected hour feeds `quota_math` budget distribution and the ±1 h reset safe window.
 
@@ -173,7 +173,7 @@ Two complementary utilities bridging Tado's cloud and Home Assistant's local reg
 
 **`EntityResolver`** (`helpers/entity_resolver.py`) resolves HA entity IDs to Tado zone IDs — caching lookups, parsing unique IDs, and performing deep registry scans, including resolving device entities (e.g. `child_lock_VA123`) back to their owning zone via serial number.
 
-**`DeviceLinker`** (`helpers/device_linker.py`) handles device unification. It builds a cache from the HA device registry keyed by `serial_number`, matching Tado devices regardless of platform (HomeKit Device on classic V3, Matter on Tado X). When a cloud serial matches a local device, the entities are on the Hijack device (`helpers/local_proxy.py`). They are a clone of the HomeKit or Matter device. Remove that integration and the clone is gone. With attach on, child lock, offset, battery, and connection move onto the local device, and the clone stays off.
+**`DeviceLinker`** (`helpers/device_linker.py`) handles device unification. It builds a cache from the HA device registry keyed by `serial_number`, matching Tado devices regardless of platform (HomeKit Device on classic V3, Matter on Tado X). Matching uses the cloud serial and its `shortSerialNo` alias: `update_serial_aliases()` remembers the short form for every long serial, so both forms match the local HomeKit or Matter device. When a cloud serial matches a local device, the entities are on the Hijack device (`helpers/local_proxy.py`). They are a clone of the HomeKit or Matter device. Remove that integration and the clone is gone. With attach on, child lock, offset, battery, and connection move onto the local device, and the clone stays off.
 
 ---
 
@@ -181,7 +181,7 @@ Two complementary utilities bridging Tado's cloud and Home Assistant's local reg
 
 ### `TadoHijackClient` / `TadoXApi`
 
-`lib/` contains the API bridges: `TadoHijackClient` wraps the pinned `tadoasync` library with the runtime patches from `patches.py` (see `docs/COMPATIBILITY.md`), while `lib/tadox_api.py` implements the entire Hops surface on top of the authenticated session (Tado X is not supported by tadoasync at all).
+`TadoHijackClient` (`helpers/client.py`) wraps the pinned `tadoasync` library with the runtime patches from `lib/patches.py` (see `docs/COMPATIBILITY.md`), while `lib/tadox_api.py` implements the entire Hops surface on top of the authenticated session (Tado X is not supported by tadoasync at all) and `lib/tadox_models.py` carries the Tado X dataclasses and helpers.
 
 ### `TadoRequestHandler`
 
