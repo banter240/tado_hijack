@@ -122,7 +122,7 @@ def has_local_domain(device: DeviceEntry, domains: Iterable[str]) -> bool:
 
 def serial_equals(value: str | None, needle: str) -> bool:
     """Return True if value is the cloud serial."""
-    return isinstance(value, str) and normalize_serial(value) == needle
+    return isinstance(value, str) and bool(needle) and normalize_serial(value) == needle
 
 
 def serial_in_identifiers(
