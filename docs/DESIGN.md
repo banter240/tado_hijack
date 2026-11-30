@@ -107,11 +107,13 @@ Verified sequence per poll:
 4. Refresh zone/device metadata, bridges (`discovery.get_bridges`), climate map.
 5. `auth_manager.check_and_update_token()` and `optimistic.cleanup()`.
 6. `rate_limit.sync_from_headers()` — adopt the newest header telemetry.
-7. Cost accounting: `actual_cost = quota_start − remaining`, minus capabilities-refresh calls; the remainder updates `rate_limit.last_poll_cost` (EMA) and `_polling_calls_today`.
+7. Cost accounting: `actual_cost = quota_start − remaining`, minus capabilities- and early-start-refresh calls; the remainder updates `rate_limit.last_poll_cost` (EMA) and `_polling_calls_today`.
 8. `_detect_quota_reset()` — on a detected reset, `_maybe_calibrate_offsets_on_reset()` may trigger offset calibration.
 9. Attach `RateLimit` and `api_status` to the fetched data, then `_adjust_interval_for_auto_quota()`.
 
-Transient errors (`TimeoutError`, `TadoError`, `aiohttp.ClientError`) serve cached data; `UpdateFailed` is raised only if no data exists yet.
+Transient errors (`TimeoutError`, `TadoError`, `aiohttp.ClientError`) serve cached data; `UpdateFailed` is raised only if no data exists yet. An HTTP 429 raises `TadoRateLimitError` carrying the sanitized `Retry-After`: the poll backs off for that delay, the status becomes `rate_limited`, and a one-shot reset poll is scheduled.
+
+While Tado is unreachable (`offline_fallback` active), queued commands are **held**, not dropped: writes raise or collect `TadoOfflineError`, the queue persists across restarts, and everything held goes out when the API answers again (`hold_commands` / `release_held` / `restore_held`).
 
 ### Interval Decision Priority (`_calculate_auto_quota_interval`)
 
@@ -144,8 +146,9 @@ The getter floors the cost at 1.0. Future budget planning uses `data_manager._me
 ### Reset Window Learning (`ResetWindowTracker`)
 
 - Reset timestamps are normalized to **UTC** so DST transitions never shift the learned hour. The window sensor prints that UTC instant in the Home Assistant time zone.
-- A learned window is confirmed only after `API_RESET_PATTERN_THRESHOLD = 2` **consecutive** resets at the same hour (history keeps the last `API_RESET_HISTORY_SIZE = 5` events).
-- Until a pattern is confirmed, the expected time is `API_RESET_DEFAULT_UTC_HOUR = 11` and `API_RESET_MIDPOINT_MINUTE = 30` (11:30 UTC). A learned sample keeps that UTC hour and sets the minute to 30.
+- A reset is recorded together with the last header observation that still saw the old quota, giving an honest `(lower, upper]` window in minutes of day. A pattern is confirmed once the recent windows intersect inside a single arc on the daily minute cycle; the learned time is the midpoint of that arc, rounded to the half hour (`API_RESET_PATTERN_THRESHOLD = 2` as minimum consistent entries; history keeps the last `API_RESET_HISTORY_SIZE = 5` events).
+- A pattern break trims the history to the newest entry, and a confirmed window is never overwritten by a single outlier.
+- Until a pattern is confirmed, the expected time is `API_RESET_DEFAULT_UTC_HOUR = 11` and `API_RESET_MIDPOINT_MINUTE = 30` (11:30 UTC).
 - Confidence is reported as `learned` or `default`.
 
 ### Economy Window (Reduced Polling)
