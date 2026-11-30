@@ -185,9 +185,15 @@ class TadoXZoneState(BaseModel):
     @property
     def open_window_detected(self) -> bool:
         """Return whether an open window is detected."""
-        if self.open_window:
-            return getattr(self.open_window, "activated", False)
-        return False
+        if ow := self.open_window:
+            # open_window is typed Any, so pydantic keeps a plain dict here.
+            return (
+                bool(ow.get("activated", False))
+                if isinstance(ow, dict)
+                else bool(getattr(ow, "activated", False))
+            )
+        else:
+            return False
 
     @property
     def overlay_active(self) -> bool:
@@ -264,6 +270,62 @@ class _HotWaterSetting:
         self.power = power
 
 
+def is_hot_water_boost(raw_state: str) -> bool:
+    """Active boost overlay: the tado app sends `BOOST`, own writes read back `BOOST_ON`."""
+    normalized = (raw_state or "").strip().upper()
+    return normalized.startswith("BOOST") and normalized != "BOOST_OFF"
+
+
+def auto_adaptation_enabled(value: Any) -> bool | None:
+    """Enabled flag from an autoAdaptation object. A bare bool must not be truthy-parsed."""
+    if isinstance(value, dict):
+        enabled = value.get("enabled")
+        return None if enabled is None else bool(enabled)
+    return value if isinstance(value, bool) else None
+
+
+KNOWN_PROGRAMMER_STATES: frozenset[str] = frozenset(
+    {"SCHEDULE_ON", "SCHEDULE_OFF", "BOOST", "BOOST_ON", "BOOST_OFF"}
+)
+
+
+def fold_written_flow_temp(
+    settings: TadoXFlowTempSettings | None, payload: dict[str, Any]
+) -> TadoXFlowTempSettings | None:
+    """Fold written flow-temp fields into cached settings (SSOT for #215).
+
+    The regular poll never re-reads the flow endpoint, so after the
+    optimistic grace expires the entities would fall back to the
+    pre-write cached value. Returns the folded settings, or ``None``
+    when there is nothing to fold; callers assign the result to their
+    cache or live-data slot. Never mutates the input object.
+
+    A GET already in flight when the write lands can still overwrite
+    the fold with its (older) server view; the next slow-track GET
+    settles it. Known, accepted window (#215).
+    """
+    if settings is None:
+        return None
+    patch = payload or {}
+    max_temp = patch.get("maxFlowTemperature")
+    enabled = auto_adaptation_enabled(patch.get("autoAdaptation"))
+    if max_temp is None and enabled is None:
+        return settings
+    replacements: dict[str, Any] = {}
+    if max_temp is not None:
+        replacements["max_flow_temperature"] = float(max_temp)
+    if enabled is not None:
+        adapted = (
+            settings.auto_adaptation.max_flow_temperature
+            if settings.auto_adaptation
+            else None
+        )
+        replacements["auto_adaptation"] = TadoXAutoAdaptation.model_construct(
+            enabled=bool(enabled), max_flow_temperature=adapted
+        )
+    return settings.model_copy(update=replacements)
+
+
 class TadoXHotWaterState(BaseModel):
     """State for the Tado X domestic hot water programmer (Hops)."""
 
@@ -285,6 +347,10 @@ class TadoXHotWaterState(BaseModel):
     def schedule_on(self) -> bool:
         """True when the programmer is in a scheduled-on block."""
         return (self.state or "").strip().upper() == "SCHEDULE_ON"
+
+    @property
+    def is_boost(self) -> bool:
+        return is_hot_water_boost(self.state)
 
     @property
     def setting(self) -> _HotWaterSetting:
