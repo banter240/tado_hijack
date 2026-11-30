@@ -1,3 +1,31 @@
+## [5.14.0](https://github.com/banter240/tado_hijack/compare/v5.13.0...v5.14.0) (2026-11-30)
+
+### ✨ New Features
+
+* feat(binary_sensor): expose open-window detection on both generations
+* feat(sensor): expose boiler flow, adapted flow temp and mounting state
+* feat(sensor): expose override timing, zone temperature and overlay attributes
+
+### 🐛 Bug Fixes
+
+* fix(climate): cap Tado X setpoints at 30C and respect the advertised step
+* fix(hot-water): treat any BOOST programmer state as an active boost
+* fix(link): match devices by cloud serials and drop deprecated DeviceInfo writes
+* fix(polling): log restored plan cache and warn on unknown enum values
+* fix(proxy): show HVAC action on clones and harden local sensor proxies
+* fix(quota): detect resets from real headers and learn the drifting window
+* fix(tadox): honor manual-control rules, boost display and flow-temp writes
+* fix(windows): keep window holds alive through dropouts and re-opens
+
+### 📚 Documentation
+
+* docs: align design, architecture and compatibility docs with the current code
+* docs: deduplicate guidance across readme and guides
+* docs(features): note classic-only mounting sensor, X config fusion and enum warnings
+* docs: publish Tado X API collection and clarify cloud-mode costs
+* docs(readme): document flow-temp sensors, new diagnostics and service fields
+* docs(readme): fix broken anchors and align api table with the code
+
 ## [5.13.0](https://github.com/banter240/tado_hijack/compare/v5.12.0...v5.13.0) (2026-11-04)
 
 ### ✨ New Features
