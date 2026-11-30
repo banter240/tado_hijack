@@ -79,7 +79,11 @@ from homeassistant.components.select import (
     DOMAIN as SELECT_DOMAIN,
 )
 from homeassistant.components.sensor import DOMAIN as SENSOR_DOMAIN
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorStateClass,
+)
 from homeassistant.components.switch import DOMAIN as SWITCH_DOMAIN
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import (
@@ -94,35 +98,42 @@ from homeassistant.const import (
     STATE_UNKNOWN,
     UnitOfTemperature,
 )
-from homeassistant.core import Event, callback
+from homeassistant.core import Event, EventStateChangedData, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityCategory
-from homeassistant.helpers.entity_registry import EVENT_ENTITY_REGISTRY_UPDATED
+from homeassistant.helpers.entity_registry import (
+    EVENT_ENTITY_REGISTRY_UPDATED,
+    EventEntityRegistryUpdatedData,
+)
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import slugify
+from homeassistant.util.dt import parse_date, parse_datetime
 
 from ..const import (
     DEVICE_TYPE_MAP,
     DOMAIN,
+    POWER_OFF,
     TEMP_MAX_PROXY,
     TEMP_MIN_PROXY,
     bridge_display_name,
     bridge_model_name,
 )
 from ..entity import TadoEntity
-from .device_link import device_identifier, zone_device_identifier
-from .device_linker import get_local_device, invalidate_cache
+from .device_link import device_identifier
+from .device_linker import get_local_device, get_zone_device_link, invalidate_cache
 from .discovery import get_bridges, yield_devices
 from .legacy_shim import NativeLegacyRangeMixin, NativeLegacyShimMixin
 from .local_climate import climate_is_off
-from .logging_utils import get_redacted_logger
+from .logging_utils import get_redacted_logger, partial_serial
+from .parsers import parse_heating_power_pct, zone_setting_power_temp
 from .zone_utils import (
     cloud_climate_can_follow_schedule,
     zone_follows_cloud_schedule,
+    zone_state,
+    zone_states_are_live,
 )
 
 if TYPE_CHECKING:
@@ -132,7 +143,7 @@ if TYPE_CHECKING:
     from ..coordinator import TadoDataUpdateCoordinator
 
 _LOGGER = get_redacted_logger(__name__)
-_SERVICE_TARGET_KEYS = frozenset(marker.schema for marker in cv.TARGET_SERVICE_FIELDS)
+_SERVICE_TARGET_KEYS = frozenset(cv.TARGET_SERVICE_FIELDS)
 _SKIP = {STATE_UNAVAILABLE, STATE_UNKNOWN}
 _FORWARD_MODES = {
     HVACMode.HEAT,
@@ -170,6 +181,40 @@ def proxy_hvac_modes(raw: Any, *, add_auto: bool) -> list[HVACMode]:
     if add_auto and HVACMode.AUTO not in modes:
         modes.append(HVACMode.AUTO)
     return modes
+
+
+def proxy_hvac_action(
+    raw: Any,
+    hvac_mode: HVACMode | None,
+    zone_state: Any,
+    *,
+    cloud_live: bool = True,
+) -> HVACAction | None:
+    """Source action, or one read from the zone poll.
+
+    A Tado X Wireless Temperature Sensor reports no action over Matter.
+    The zone poll is the cloud's view of the same room. Power off is off.
+    Heating power above 0 is heating, 0 is idle. A mode of None is an
+    unknown source and shows none. Stale room states show none, so a cloud
+    outage does not hold the last action. Air conditioning gets no fallback.
+    """
+    if raw is not None:
+        with contextlib.suppress(ValueError):
+            return HVACAction(raw)
+    if hvac_mode is None:
+        return None
+    if hvac_mode == HVACMode.OFF:
+        return HVACAction.OFF
+    if not cloud_live or zone_state is None:
+        return None
+    if (setting := zone_setting_power_temp(zone_state)) and setting[0] == POWER_OFF:
+        return HVACAction.OFF
+    if getattr(getattr(zone_state, "activity_data_points", None), "ac_power", None):
+        return None
+    power = parse_heating_power_pct(zone_state)
+    if power is None:
+        return None
+    return HVACAction.HEATING if power > 0 else HVACAction.IDLE
 
 
 def proxy_temperature_mode(
@@ -287,12 +332,27 @@ class LocalProxyManager:
 
     async def async_start(self) -> None:
         """Watch the registry for local entities that appear after setup."""
-        if self._unsub is not None or not self.active:
+        if self._unsub is not None:
+            return
+        if not self.active:
+            self._remove_leftovers()
             return
         self._unsub = self._coordinator.hass.bus.async_listen(
             EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry_update
         )
         self._add_missing()
+
+    def _remove_leftovers(self) -> None:
+        """Drop proxy copies left behind by a disabled proxy mode."""
+        if self._coordinator.config_entry is None:
+            return
+        hass = self._coordinator.hass
+        entry_id = self._coordinator.config_entry.entry_id
+        e_reg = er.async_get(hass)
+        prefix = f"{entry_id}_local_"
+        for entity in er.async_entries_for_config_entry(e_reg, entry_id):
+            if (entity.unique_id or "").startswith(prefix):
+                e_reg.async_remove(entity.entity_id)
 
     def shutdown(self) -> None:
         if self._unsub is not None:
@@ -302,7 +362,7 @@ class LocalProxyManager:
         self._proxies.clear()
 
     @callback
-    def _on_registry_update(self, event: Event) -> None:
+    def _on_registry_update(self, event: Event[EventEntityRegistryUpdatedData]) -> None:
         entity_id = str(event.data.get("entity_id") or "")
         domain = entity_id.split(".", 1)[0]
         if domain in _PROXY_DOMAINS or str(event.data.get("action")) == "create":
@@ -441,7 +501,7 @@ class TadoLocalProxyBase(TadoEntity):
             self._source_unsub = None
 
     @callback
-    def _on_source(self, _event: Event) -> None:
+    def _on_source(self, _event: Event[EventStateChangedData]) -> None:
         self.async_write_ha_state()
 
     def _source(self) -> State | None:
@@ -494,27 +554,19 @@ class TadoLocalProxyBase(TadoEntity):
                 serial_number=serial,
             )
         model_name = DEVICE_TYPE_MAP.get(self._host.device_type, self._host.device_type)
-        try:
-            via_device_id = dr.async_get_device_id_by_identifier(
-                self.coordinator.hass,
-                zone_device_identifier(
-                    self.coordinator.config_entry.entry_id, self._host.zone_id
-                ),
-                config_entry_id=self.coordinator.config_entry.entry_id,
-            )
-        except ValueError:
-            via_device_id = None
-        info = DeviceInfo(
+        return DeviceInfo(
             identifiers={device_identifier(serial)},
             name=f"tado {model_name} {self._host.short_serial}",
             manufacturer="Tado",
             model=model_name,
             sw_version=self._host.fw_version,
             serial_number=serial,
+            **get_zone_device_link(
+                self.coordinator.hass,
+                self.coordinator.config_entry.entry_id,
+                self._host.zone_id,
+            ),
         )
-        if via_device_id is not None:
-            info["via_device_id"] = via_device_id
-        return info
 
     async def _async_call(
         self, domain: str, service: str, data: dict[str, Any]
@@ -592,20 +644,47 @@ class TadoLocalClimateProxy(
     def hvac_action(self) -> HVACAction | None:
         state = self._source()
         raw = state.attributes.get(ATTR_HVAC_ACTION) if state else None
-        if raw is None:
-            return None
-        try:
-            return HVACAction(raw)
-        except ValueError:
-            return None
+        known = state is not None and state.state not in _SKIP
+        coordinator = self.tado_coordinator
+        interval = coordinator.update_interval
+        live = coordinator.last_update_success and zone_states_are_live(
+            coordinator.zone_states_age(),
+            interval.total_seconds() if interval else None,
+        )
+        return proxy_hvac_action(
+            raw,
+            self.hvac_mode if known else None,
+            zone_state(coordinator, self._host.zone_id),
+            cloud_live=live,
+        )
 
     @property
     def native_current_temperature(self) -> float | None:
         return _float_attr(self._source(), ATTR_CURRENT_TEMPERATURE)
 
+    _null_target_logged: bool = False
+
     @property
     def native_target_temperature(self) -> float | None:
-        return _float_attr(self._source(), ATTR_TEMPERATURE)
+        state = self._source()
+        target = _float_attr(state, ATTR_TEMPERATURE)
+        if target is not None:
+            self._null_target_logged = False
+            return target
+        if not self._null_target_logged:
+            self._null_target_logged = True
+            zone = zone_state(self.tado_coordinator, self._host.zone_id)
+            setting = zone_setting_power_temp(zone)
+            _LOGGER.debug(
+                "Zone %s (%s): source reports no target temperature "
+                "(source state: %s), cloud zone state holds power=%s temperature=%s",
+                self._host.zone_id,
+                partial_serial(self._host.serial),
+                state.state if state else "missing",
+                setting[0] if setting else "missing",
+                setting[1] if setting else "-",
+            )
+        return None
 
     @property
     def native_target_temperature_high(self) -> float | None:
@@ -787,15 +866,27 @@ class TadoLocalSensorProxy(TadoLocalProxyBase, SensorEntity):
     @property
     def native_value(self) -> Any:
         state = self._source()
-        return None if state is None or state.state in _SKIP else state.state
+        if state is None or state.state in _SKIP:
+            return None
+        if self.device_class == SensorDeviceClass.TIMESTAMP:
+            return (
+                parse_datetime(state.state)
+                if isinstance(state.state, str)
+                else state.state
+            )
+        if self.device_class == SensorDeviceClass.DATE:
+            return (
+                parse_date(state.state) if isinstance(state.state, str) else state.state
+            )
+        return state.state
 
     @property
-    def state_class(self) -> str | None:
+    def state_class(self) -> SensorStateClass | None:
         state = self._source()
         if state is None:
             return None
         raw = state.attributes.get("state_class")
-        return str(raw) if raw is not None else None
+        return SensorStateClass(str(raw)) if raw is not None else None
 
 
 class TadoLocalBinarySensorProxy(TadoLocalProxyBase, BinarySensorEntity):

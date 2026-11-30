@@ -155,6 +155,10 @@ IDENTIFIER_DOMAIN_KIND_VALUE: Final = (
 # visible: the age cannot be shown.
 ZONE_SAMPLE_MAX_AGE_S: Final = 4 * 60 * 60
 
+# Room states older than two zone polls are not the live room. The floor
+# keeps a short, jittered interval from flapping.
+ZONE_STATES_STALE_FLOOR_S: Final = 300
+
 # Select token. This heating zone does not call a boiler driver.
 CIRCUIT_UNASSIGNED: Final = "none"
 
@@ -302,7 +306,8 @@ OFF_MAGIC_TEMP: Final = (
 )  # Magic temperature value to signal OFF mode in merged overlays
 
 # Temperature Limits
-TEMP_MAX_HEATING: Final = 25.0
+TEMP_MAX_HEATING: Final = 25.0  # classic TRV limit
+TEMP_MAX_HEATING_X: Final = 30.0
 TEMP_MIN_HOT_WATER: Final = 30.0
 TEMP_MAX_HOT_WATER: Final = 65.0
 TEMP_MAX_HOT_WATER_OVERRIDE: Final = 70.0  # Absolute limit for HW sliders
@@ -331,6 +336,23 @@ TERMINATION_MANUAL: Final = "MANUAL"
 TERMINATION_TIMER: Final = "TIMER"
 TERMINATION_TADO_MODE: Final = "TADO_MODE"
 TERMINATION_NEXT_TIME_BLOCK: Final = "NEXT_TIME_BLOCK"
+
+# Enum vocabularies the integration understands. Anything else triggers a
+# one-time warning at the parse boundary so API drift surfaces in the log
+# instead of silently degrading to a fallback.
+KNOWN_PRESENCE_STATES: Final[frozenset[str]] = frozenset({"HOME", "AWAY"})
+KNOWN_CONNECTION_STATES: Final[frozenset[str]] = frozenset(
+    {"CONNECTED", "DISCONNECTED"}
+)
+KNOWN_POWER_STATES: Final[frozenset[str]] = frozenset({POWER_ON, POWER_OFF})
+KNOWN_TERMINATION_TYPES: Final[frozenset[str]] = frozenset(
+    {
+        TERMINATION_MANUAL,
+        TERMINATION_TIMER,
+        TERMINATION_TADO_MODE,
+        TERMINATION_NEXT_TIME_BLOCK,
+    }
+)
 
 # Auto API Quota
 API_RESET_DEFAULT_UTC_HOUR: Final = 11  # Default reset hour in UTC
@@ -377,6 +399,7 @@ DEVICE_TYPE_MAP: Final[dict[str, str]] = {
     "PR04": "Wireless Receiver X",
     "BU01": "Smart Radiator Thermostat (Vertical)",
     "SU04": "Temperature Sensor X",
+    "SU05": "Temperature Sensor X",
 }
 
 
@@ -398,9 +421,9 @@ DEVICE_TYPE_VA01: Final = _get_device_type("VA01")
 DEVICE_TYPE_RU01: Final = _get_device_type("RU01")
 
 # Device type patterns
-DEVICE_SUFFIX_TADO_X: Final = (
-    "04"  # Tado X devices end with 04 (VA04, RU04, TR04, SU04, PR04)
-)
+# Tado X devices end with 04 (VA04, RU04, TR04, SU04, PR04).
+# Second-generation hardware ends with 05 (SU05).
+DEVICE_SUFFIXES_TADO_X: Final[tuple[str, ...]] = ("04", "05")
 DEVICE_PREFIX_BRIDGE: Final = "IB"  # Bridge devices start with IB (IB01, IB02)
 
 CLASSIC_BRIDGE_DEVICE_TYPES: Final[frozenset[str]] = frozenset(
