@@ -754,10 +754,20 @@ def _get_flow_temp_settings(c: Any) -> Any:
     return getattr(c.data, "flow_temp", None) if c.data else None
 
 
+def _optional_float(value: Any) -> float | None:
+    """Coerce a flow-temp field to float; `null` stays `None` (#225)."""
+    return None if value is None else float(value)
+
+
 def _get_max_flow_temperature(c: Any) -> float | None:
-    """Return the configured max flow temperature."""
+    """Return the configured max flow temperature.
+
+    `None` when unset: until a maximum was configured once in the tado
+    app the API answers null (#225); the number entity then reports
+    unknown instead of hiding.
+    """
     ft = _get_flow_temp_settings(c)
-    return float(ft.max_flow_temperature) if ft is not None else None
+    return None if ft is None else _optional_float(ft.max_flow_temperature)
 
 
 def _get_flow_auto_adaptation(c: Any) -> bool | None:
@@ -779,8 +789,7 @@ def _get_current_flow_temperature(c: Any) -> float | None:
     ft = _get_flow_temp_settings(c)
     if ft is None or ft.auto_adaptation is None:
         return None
-    value = ft.auto_adaptation.max_flow_temperature
-    return float(value) if value is not None else None
+    return _optional_float(ft.auto_adaptation.max_flow_temperature)
 
 
 def _find_boiler_flow_temp(c: Any) -> tuple[float, str] | None:

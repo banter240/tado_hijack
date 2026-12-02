@@ -46,7 +46,7 @@ class TadoXFlowTempConstraints(BaseModel):
 class TadoXFlowTempSettings(BaseModel):
     """Flow temperature optimization settings (requires OpenTherm device)."""
 
-    max_flow_temperature: float = Field(alias="maxFlowTemperature")
+    max_flow_temperature: float | None = Field(default=None, alias="maxFlowTemperature")
     max_flow_temperature_constraints: TadoXFlowTempConstraints = Field(
         default_factory=TadoXFlowTempConstraints,
         alias="maxFlowTemperatureConstraints",

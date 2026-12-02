@@ -56,6 +56,13 @@ class TadoXMapper:
 
         try:
             result = await self.bridge.async_get_flow_temperature_optimization()
+        except ValidationError as e:
+            _LOGGER.warning(
+                "Tado X flow temperature optimization settings failed schema "
+                "validation; the API shape may have changed",
+                exc_info=e,
+            )
+            return None
         except Exception as e:
             _LOGGER.debug("Tado X flow temp fetch failed (transient): %s", e)
             return None
