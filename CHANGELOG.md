@@ -1,3 +1,293 @@
+## [5.14.0](https://github.com/banter240/tado_hijack/compare/v5.13.0...v5.14.0) (2026-12-02)
+
+### ✨ New Features
+
+* feat(binary_sensor): expose open-window detection on both generations
+
+  The Tado X zone generator ignored the heating/AC include filter that
+  classic honors, so device discovery considered every room regardless
+  of the requested zone types. Both generators now apply the same
+  include set.
+* feat(sensor): expose boiler flow, adapted flow temp and mounting state
+
+  Two new flow-temperature sensors plus the device mounting state:
+
+  - `boiler_flow_temperature` (classic): OpenTherm-connected classic
+    boilers report the measured flow temperature in
+    `activityDataPoints.boilerFlowTemperature` inside the regular
+    zoneStates poll, but tadoasync's ActivityDataPoints drops the
+    field. `TadoHijackClient.get_zone_states` rescues it onto the zone
+    state and the sensor surfaces the first zone that reports it —
+    no extra API call. On Tado X the field never appears, so the
+    sensor is not created there.
+  - `current_flow_temperature` (Tado X): the auto-adapted flow
+    temperature from `autoAdaptation.maxFlowTemperature` in the same
+    optimization-settings poll — the value the Tado app shows while
+    auto adaptation lowers the configured maximum. Stays unknown while
+    adaptation is off (the effective value then equals the configured
+    maximum).
+  - `mounting_state` (classic): diagnostic device sensor carrying the
+    raw `mountingStateWithError` string. A valve that slipped off the
+    stem still reports normal battery and connection, so this is the
+    only field that surfaces it.
+
+  The generic device-scope sensor class supports these device entities;
+  translations updated (en/de/cs).
+* feat(sensor): expose override timing, zone temperature and overlay attributes
+
+  The api_manager carried a private `_get_command_key` that
+  reconstructed the debounce key of an already-queued command from its
+  fields, and the queue accepted bare commands while the action queue
+  tracked keys separately. The queue now carries (key, command) tuples
+  and `_pending_commands` holds the in-flight commands themselves, so
+  the reconstruction helper and the schedule/timetable key lookups it
+  needed could go entirely.
+
+  Overlay merging in the command merger keeps the first rollback
+  context per zone (a merged later write must not discard the original
+  pre-write state) and merges overlays as shallow dict unions with the
+  nested setting merged on top.
+
+  A zone write in flight protects `manual_control_termination` on
+  Tado X, where the overlay timer lives, in addition to the classic
+  `overlay`/`overlay_active`/`setting` fields, so the poll merge cannot
+  wipe the optimistic Tado X timer before the server confirms (#196).
+
+  `state_patcher.override_timing_attributes` exposes the termination
+  kind, expiry, and remaining seconds of an active override for both
+  generations, dispatched by model shape (Classic nests it under
+  overlay with `type_skill_based_app`, Tado X keeps it on
+  `manual_control_termination` with `remainingTimeInSeconds`).
+
+### 🐛 Bug Fixes
+
+* fix(climate): cap Tado X setpoints at 30C and respect the advertised step
+
+  The advertised target temperature step was ignored: setpoints were
+  rounded to whole degrees even though Tado X advertises `0.5` on some
+  homes, so a 21.5 °C target sent to the cloud became 22 °C (#217).
+  Writes now round to the nearest multiple of the advertised step, with
+  a 1.0 fallback when no step is reported.
+
+  Tado X caps heating setpoints at 30 °C instead of the classic 25 °C
+  TRV hardware limit, so the climate's max no longer clips X targets.
+  A boost overlay bypasses the cap and uses the entity maximum.
+
+  The heating-power read moved to the shared `parse_heating_power_pct`
+  helper and the hvac mode list is per-instance like the rest of the
+  integration.
+* fix(hot-water): treat any BOOST programmer state as an active boost
+
+  The tado X mobile app writes `BOOST` to the hot water programmer state
+  while its boost runs, while integration-initiated boosts read back
+  `BOOST_ON`. The exact match on `BOOST_ON` left app-initiated boosts
+  mapped to operation mode `off`. Parse by prefix instead (`BOOST*`,
+  except the forced-off `BOOST_OFF`), so both clients map to heat and
+  future boost renames stay covered.
+
+  Redundancy checks also no longer suppress an overlay write that
+  carries a timer: a matching setpoint with a fresh countdown still
+  needs the write, so only a double `MANUAL` with the same power and
+  setpoint is dropped.
+
+  Fixes #201
+* fix(link): match devices by cloud serials and drop deprecated DeviceInfo writes
+
+  Device linking matched the HomeKit/Matter serial against the cloud
+  serial with an exact equality. Old RU units (fritzzetiks' ST01, issue
+  #210) report a 22-character factory serial to the cloud while
+  `shortSerialNo` and HomeKit carry the 12-character tail, so no device
+  ever matched: battery, connection, child lock, and mounting state all
+  fell through.
+
+  `update_serial_aliases` builds a map from each long cloud serial to
+  its `shortSerialNo` after every metadata sync, merged across config
+  entries so each entry's coordinator only contributes its own serials;
+  `_serial_candidates` matches the needle itself plus its alias.
+  `serial_equals` guards against empty needles. The v3 mapper keys
+  `devices_meta` by the full `serial_no` like the Tado X side, so both
+  lookup styles agree.
+
+  Zone-scoped entities resolve their parent `via_device_id` through the
+  shared `get_zone_device_link` helper instead of querying the registry
+  inline. Mypy-wise the common entity class declares the `_attr_*` and
+  zone/serial attributes it sets in `__init__` so subclass narrowing
+  holds under the 2026.11 stubs.
+
+  Fixes #210
+* fix(polling): log restored plan cache and warn on unknown enum values
+
+  Unrecognized enum strings degraded silently to defaults: an unknown hot
+  water programmer state read as off, an unknown presence fell back to
+  home, an unknown connection state to disconnected. API drift like the
+  #201 BOOST rename therefore stayed invisible until a user noticed wrong
+  entity states.
+
+  `warn_unknown_enum` in logging_utils warns once per field/value pair
+  per process: the first unknown value is loud, repeats stay quiet. The
+  Tado X mapper audits zone states (connection, termination type, setting
+  power), devices (connection), presence, and the hot water programmer
+  state; the classic mapper audits presence. Both audit at the parse
+  boundary, so each generation only checks the vocabulary it actually
+  receives.
+
+  Validation failures on the hot water fetch surface as a warning instead
+  of hiding among transient network errors.
+* fix(proxy): show HVAC action on clones and harden local sensor proxies
+
+  A Tado X Wireless Temperature Sensor reports no hvac action over
+  Matter, so the reverse-linked climate clone never showed heating or
+  idle (#207). When the source reports no action, the clone now reads it
+  from the zone poll: power off is off, heating power above 0 is
+  heating, 0 is idle. A valid source action still wins, so HomeKit and
+  Matter devices that report one are unchanged. The fallback only
+  applies while the room states are live: older than two zone polls, at
+  least five minutes and at most four hours. A failed poll keeps the old
+  states but stops the clock, so a cloud outage or throttle pause shows
+  no action instead of holding the last one. An unknown source and
+  air-conditioning zones show no action.
+
+  Local sensor proxies got two hardening fixes: disabling proxy mode now
+  removes the leftover proxy copies from the entity registry instead of
+  leaving stale entities behind, and proxied date/timestamp states are
+  parsed instead of passed through raw, so temperature sensors copied
+  from a Matter source report their actual value instead of an unparsed
+  ISO string.
+
+  The data manager records when room states last arrived and the
+  coordinator exposes `zone_states_age()` for the liveness gate. Heating
+  power and zone settings are read through the shared parser helpers
+  (`parse_heating_power_pct`, `zone_setting_power_temp`, `zone_state`).
+* fix(quota): detect resets from real headers and learn the drifting window
+
+  Reset detection compared the simulated limit/remaining fed by the
+  experimental "Simulated Daily Limit" option, so changing that setting
+  counted as a reset at a random hour and the pattern-break trim wiped the
+  history (#203). Detection now reads the real quota headers through
+  header_limit/header_remaining; the simulation only shapes the polling
+  budget.
+
+  Detection stamped the wall clock of the detection poll, not the moment
+  the quota actually reset. The tracker now learns from the intersection
+  of each day's honest observation window — from the last header read
+  that still saw the old quota through the detection — as minutes of the
+  daily cycle. The learned time is the midpoint of the intersected arc
+  (provably minimax: the true reset lies in every window), rounded to
+  :00/:30, which also keeps learning possible when the reset straddles an
+  hour boundary and wraps across midnight. A gradual drift sheds the
+  stale oldest entries once the all-history intersection empties instead
+  of freezing on the default. The coordinator stamps the observation only
+  on a real fetch (a local sync may still read the previous response) and
+  persists last_observed with the quota counters.
+
+  Fixes #203
+* fix(tadox): honor manual-control rules, boost display and flow-temp writes
+
+  Three issues hit the same Tado X surface: a manual control write could
+  be rejected by the cloud, the water heater showed app-boosted hot water
+  as off, and written flow temperatures reverted to stale values.
+
+  Manual control writes validate the termination type first and fall back
+  to MANUAL with a warning when the API would reject the value.
+
+  The tado X mobile app writes `BOOST` to the hot water programmer state
+  while its boost runs, while integration-initiated boosts read back
+  `BOOST_ON`. Parse by prefix instead of exact match (`BOOST*`, except
+  `BOOST_OFF`), so both clients map to heat (#201).
+
+  On a flow temperature write, the executor now folds the written fields
+  into the cached settings after the PATCH succeeds (#215). The regular
+  poll never re-reads the flow endpoint, so the entities would otherwise
+  revert to the pre-write value once the optimistic grace expires. The
+  optimistic-apply helper is shared between success and rollback paths.
+
+  `open_window_detected` on a Tado X room state now tolerates the parsed
+  dict shape pydantic keeps for the `Any`-typed `openWindow` field.
+
+  Devices ending in "05" (second-generation sensors such as SU05) count
+  as Tado X devices; only "04" was accepted before.
+
+  Fixes #215
+* fix(windows): keep window holds alive through dropouts and re-opens
+
+  An unreachable contact during an active window episode lifted the hold:
+  the re-off watchdog stopped, the offline fallback painted the plan back
+  onto the room, and the episode was erased, so a sensor reconnecting
+  still open re-heated the room (#212).
+
+  zone_window_guards_writes keeps guarding while an episode is active
+  unless the contact reports closed — unknown/unavailable is no evidence
+  the window closed. The event handler re-evaluates active episodes on
+  the first state after an HA restart or sensor re-registration, commits
+  the off when the contact turns unreachable mid-delay, and keeps both
+  released and pending snapshots when a new open arrives so a queued
+  resume cannot land on top of the new off.
+
+  Fixes #212
+
+### 📚 Documentation
+
+* docs: align design, architecture and compatibility docs with the current code
+
+  Bring design, architecture, and compatibility docs back in line with
+  the code after the feature wave: the reset tracker documents the
+  observation-window learning with arc midpoints (instead of the old
+  same-hour confirmation), the data manager lists the away-config
+  track, device linking documents the shortSerialNo alias map, and the
+  lib overview names tadox_models.py. COMPATIBILITY notes that upstream
+  tadoasync 0.2.3 now also normalizes empty sensorDataPoints (the patch
+  chains safely).
+* docs: deduplicate guidance across readme and guides
+
+  The same guidance existed twice: README intro paragraphs repeated
+  near-verbatim sections of FEATURES and ARCHITECTURE, and several
+  phrases drifted from their linked targets. Replaced with one-line
+  summaries and working links (installation, several homes, window
+  handler, reverse linking), so each statement lives in exactly one
+  guide and the links resolve.
+* docs(features): note classic-only mounting sensor, X config fusion and enum warnings
+
+  Three doc gaps the README and FEATURES left after the sensors landed:
+  the mounting state is created only on classic devices (a Tado X room
+  snapshot carries no such field), child lock and temperature offset can
+  fuse into one PATCH on Tado X when the offset is queued, and unknown
+  enum warnings are now part of the troubleshooting story — a one-line
+  pointer to the logs when a new Tado feature seems missing.
+* docs: publish Tado X API collection and clarify cloud-mode costs
+
+  There is no official Tado X API documentation, so the collection
+  records verified Hops request bodies plus the classic v2 and EnergyIQ
+  endpoints a LINE_X home also accepts. Published as
+  docs/tadox_api_collection.json, based on
+  gedhi/tadox-postman-collection (GPL-3.0), extended with recorded
+  payload fixtures, verified write endpoints (manualControl resume, room
+  schedule, quick actions, fused device patch, flow temperature
+  optimization), and the 2026-10-15 empty-homes GET probe.
+
+  TADO_API.md clarifies the API cost of full cloud mode: budget planning
+  counts a Tado X zone poll as one call, but the poll adds one
+  programmer/domesticHotWater/state request when hot water is installed.
+* docs(readme): document flow-temp sensors, new diagnostics and service fields
+
+  Document the new entities and service fields in the README tables:
+  boiler and current flow temperature sensors, the flow-temperature and
+  recovery/log/version feature switches, window-resume batching and
+  offset-calibration tuning diagnostics, split outdoor temperature and
+  humidity source entities, and the zone-level offset-calibration
+  overrides (interval select with `inherit`, spread-threshold number).
+  The quota reset sensor rows describe the :00/:30 normalization and the
+  window-intersection confidence; auto_target_temperature is documented
+  as climate-only (the hot-water entity never carried it); the
+  generation sensor says "Classic".
+* docs(readme): fix broken anchors and align api table with the code
+
+  Anchor and wording fixes in the README API table: the generation
+  anchor linked from three places no longer existed; the X zone poll
+  row hides the domesticHotWater detail row instead of duplicating it;
+  AC Pro says "Classic only"; Matter matching documents the
+  `SERIAL_`-prefixed identifiers and device-name paths that were
+  already implemented.
+
 ## [5.13.0](https://github.com/banter240/tado_hijack/compare/v5.12.0...v5.13.0) (2026-11-04)
 
 ### ✨ New Features
