@@ -1,3 +1,24 @@
+## [5.14.1-dev.1](https://github.com/banter240/tado_hijack/compare/v5.14.0...v5.14.1-dev.1) (2026-12-03)
+
+### 🐛 Bug Fixes
+
+* fix(tadox): create flow-temp entities while maxFlowTemperature is null
+
+  The settings endpoint answers `"maxFlowTemperature": null` until a
+  maximum has been set once, but the model required a float, so the fetch
+  failed validation, was swallowed as transient at DEBUG and the number /
+  auto-adaptation entities never appeared (#225).
+
+  - `TadoXFlowTempSettings.max_flow_temperature` accepts `None`; the
+    number entity then reports unknown instead of hiding
+  - `_optional_float` is the SSOT None-safe read for the number value and
+    the auto-adapted flow sensor
+  - a ValidationError at the flow-temp fetch now logs a warning (like the
+    hot-water fetch) instead of sinking the feature silently
+  - non-numeric values still fail validation loudly
+
+  Fixes #225
+
 ## [5.14.0](https://github.com/banter240/tado_hijack/compare/v5.13.0...v5.14.0) (2026-12-02)
 
 ### ✨ New Features
