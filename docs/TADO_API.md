@@ -165,6 +165,10 @@ The module also exports `get_handler()` which returns the global
 4. `sensorDataPoints` can arrive as `null`. This patch is classic
    `ZoneState` only. A Tado X room uses `TadoXZoneState`, where the same
    field is optional (Part 4 §3.2).
+5. `openWindowDetected` is returned by the Classic API when a window is detected
+   (especially on non-Auto-Assist accounts where `openWindow` remains `null`),
+   but `tadoasync.models.ZoneState.open_window_detected` lacks the
+   `openWindowDetected` alias and gets dropped.
 
 **Implementation:** installs a patched `__pre_deserialize__(cls, d)` that first
 chains the original classmethod if one exists (forward-compatible with an
@@ -182,6 +186,11 @@ upstream fix), then normalizes the raw dict BEFORE dataclass parsing:
 4. Timer deadline rescue: `overlay.termination.expiry`, when present, is
    copied into `termination.projectedExpiry`, a field the dataclass keeps,
    so the zone mode sensor can expose the absolute deadline of a countdown.
+5. Open-window detection rescue: truthy `openWindowDetected` is copied to
+   `open_window_detected` (falsy values stay unset/`None` before
+   `update_zone_data`, because `tadoasync` sets `open_window_detected` from
+   `is not None`; `TadoHijackClient.get_zone_states` also enforces an exact
+   `bool` after `update_zone_data`).
 
 **Why injected into `heatingPower`?** Because that is the only
    activity-data field the stock dataclass keeps — the rescue piggybacks on an
@@ -630,11 +639,14 @@ so both generations expose the same attributes:
   field is typed Any, so pydantic keeps it a plain dict; the getter handles
   the dict and an object form.
 
-The classic ZoneState carries no openWindowDetected flag (that field only
-exists in the mobile API); a classic zone signals an active detection purely
-by attaching the openWindow object to the zone state, which tadoasync lifts
-into open_window_attr. The cloud_open_window sensor therefore duck-types:
-open_window_detected (X) or open_window_attr is not None (classic).
+Classic `zoneStates` can report `openWindowDetected` (set when Tado detects an
+open window, while `openWindow` stays `null` unless open-window mode is
+activated manually or via Auto-Assist) and/or attach the `openWindow` object
+(lifted by `tadoasync` into `open_window_attr`). Because `tadoasync==0.2.3`
+declares `ZoneState.open_window_detected` without an alias, `tado_hijack`
+rescues `openWindowDetected` into `open_window_detected`. The
+`cloud_open_window` sensor duck-types across both generations via
+`open_window_detected or open_window_attr is not None`.
 
 Why: Without duck-typing, every coordinator line would require
 if self.generation == GEN_X ... else ... — unmaintainable.

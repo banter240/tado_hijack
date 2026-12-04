@@ -1755,8 +1755,10 @@ ENTITY_DEFINITIONS: Final[list[TadoEntityDefinition]] = [
         value_fn=lambda c, zid: bool(
             (state := c.data.zone_states.get(str(zid)))
             and (
-                # X reports a flag; classic only attaches the openWindow
-                # object while a detection is active.
+                # X reports open_window_detected from openWindow.activated; classic
+                # reports openWindowDetected (rescued into open_window_detected
+                # for non-Auto-Assist detections) and/or openWindow (open_window_attr)
+                # while open-window mode is active.
                 getattr(state, "open_window_detected", False)
                 or getattr(state, "open_window_attr", None) is not None
             )

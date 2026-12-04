@@ -4,7 +4,7 @@ This module contains runtime patches for tadoasync library bugs and compatibilit
 These patches are designed to be eventually contributed upstream to tadoasync.
 
 Patches applied:
-1. ZoneState deserialization fixes (null nextTimeBlock, hot water activity rescue)
+1. ZoneState deserialization fixes (null nextTimeBlock, hot water activity & openWindowDetected rescue)
 2. VERSION string update for User-Agent compatibility
 """
 
@@ -110,6 +110,7 @@ def patch_zone_state_deserialization() -> None:
     1. Null nextTimeBlock handling - API sometimes returns null instead of object
     2. Hot water activity data rescue - activityDataPoints.hotWaterInUse gets dropped
     3. Active override timer deadline - termination.expiry gets dropped
+    4. Open window detection flag - openWindowDetected lacks a field alias
 
     This patch should be contributed to tadoasync upstream.
 
@@ -118,6 +119,7 @@ def patch_zone_state_deserialization() -> None:
         - Ensures nextTimeBlock is always a dict (convert null to {})
         - Rescues hot water activity into heatingPower for later access
         - Copies the timer deadline to the supported projectedExpiry field
+        - Maps truthy openWindowDetected into open_window_detected (falsy stays None)
     """
     try:
         import tadoasync.models
@@ -181,6 +183,13 @@ def patch_zone_state_deserialization() -> None:
                     expiry = termination.get("expiry")
                     if isinstance(expiry, str) and expiry:
                         termination["projectedExpiry"] = expiry
+
+            # Rescue openWindowDetected before tadoasync's ZoneState drops it.
+            # tadoasync 0.2.3 defines open_window_detected without an alias and
+            # update_zone_data() tests `is not None`, so only map truthy values
+            # (falsy must stay None to resolve to False).
+            if d.get("openWindowDetected"):
+                d["open_window_detected"] = True
 
             return d
 

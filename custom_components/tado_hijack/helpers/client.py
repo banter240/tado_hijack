@@ -63,11 +63,12 @@ class TadoHijackClient(Tado):
         )
 
     async def get_zone_states(self) -> dict[str, ZoneState]:
-        """Zone states with the boiler flow temperature rescued.
+        """Zone states with boiler flow temperature and openWindowDetected rescued.
 
         tadoasync's ActivityDataPoints drops `boilerFlowTemperature` on
-        OpenTherm homes, so the raw poll body is the only carrier. Attached
-        per zone as a dynamic attribute like tadoasync's own enrichment.
+        OpenTherm homes, and ZoneState drops `openWindowDetected` because the
+        field lacks a JSON alias (and `update_zone_data` conflates non-None
+        with True), so the raw poll body is the authoritative carrier.
         """
         response = await self._request(f"homes/{self._home_id}/zoneStates")
         obj = orjson.loads(response)
@@ -77,13 +78,13 @@ class TadoHijackClient(Tado):
         }
 
         for zone_id, zone_state in zone_states.items():
-            activity = (obj["zoneStates"].get(zone_id) or {}).get(
-                "activityDataPoints"
-            ) or {}
+            raw_zone = obj["zoneStates"].get(zone_id) or {}
+            activity = raw_zone.get("activityDataPoints") or {}
             flow = (activity.get("boilerFlowTemperature") or {}).get("celsius")
             if flow is not None:
                 cast(Any, zone_state).boiler_flow_temp = float(flow)
             await self.update_zone_data(zone_state)
+            zone_state.open_window_detected = bool(raw_zone.get("openWindowDetected"))
 
         return zone_states
 
