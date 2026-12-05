@@ -1,3 +1,32 @@
+## [5.14.1-dev.2](https://github.com/banter240/tado_hijack/compare/v5.14.1-dev.1...v5.14.1-dev.2) (2026-12-05)
+
+### 🐛 Bug Fixes
+
+* fix(quota): back off on transient fetch errors and honor zero window when throttled
+
+  API calls could spike and exhaust the daily quota overnight (#226):
+
+  1. Transient fetch errors (TimeoutError, TadoError, aiohttp ClientError)
+     returned cached data without adjusting update_interval, so a fast
+     interval from before the error kept firing until HA was restarted.
+     Failed fetches now escalate an exponential backoff (300 s doubling,
+     capped at 40 min); a successful fetch resets it.
+
+  2. The throttled priority in _calculate_auto_quota_interval locked the
+     interval to THROTTLE_RECOVERY_INTERVAL_S (900 s), bypassing an active
+     0-polling window. An active zero window now wins over throttling and
+     sleeps to the window end.
+
+  Consolidations:
+  - _active_zero_window_conf/_zero_window_sleep_seconds are the shared
+    predicate for the zero window (fetch skip, economy handler, throttle
+    path)
+  - async_update_interval_local delegates to _adjust_interval_for_auto_quota
+    so proxy jitter applies at every call site
+
+  Adds tests/test_polling_intervals.py covering the backoff escalation,
+  cap and reset, the throttled-vs-zero-window priority, and the predicate.
+
 ## [5.14.1-dev.1](https://github.com/banter240/tado_hijack/compare/v5.14.0...v5.14.1-dev.1) (2026-12-03)
 
 ### 🐛 Bug Fixes
