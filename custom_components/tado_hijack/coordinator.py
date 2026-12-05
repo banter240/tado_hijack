@@ -102,6 +102,8 @@ from .const import (
     THROTTLE_RECOVERY_INTERVAL_S,
     TIMETABLE_SELECT_MIXED,
     TIMETABLE_SEVEN_DAY,
+    TRANSIENT_BACKOFF_MAX_FACTOR,
+    TRANSIENT_BACKOFF_START_S,
     ZONE_TYPE_AIR_CONDITIONING,
     ZONE_TYPE_HEATING,
     ZONE_TYPE_HOT_WATER,
@@ -421,6 +423,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
         self._last_quota_reset: datetime | None = None
         self._last_remaining: int | None = None
         self._last_observed: datetime | None = None
+        self._consecutive_transient_errors = 0
         self._force_next_update: bool = False
         self._last_ac_swing: dict[int, str] = {}
 
@@ -624,6 +627,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
             self._force_next_update = False
             self.offline_fallback.note_call_failed(err)
             if self.data:
+                self._back_off_after_transient_error()
                 _LOGGER.warning("Tado API transient error, using cached data: %s", err)
                 return cast(TadoData, self.data)
             raise UpdateFailed(redact(f"Tado API error: {err}")) from None
@@ -631,8 +635,39 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
             self._force_next_update = False
             _LOGGER.error("Unexpected error fetching Tado data: %s", err, exc_info=True)
             if self.data:
+                self._back_off_after_transient_error()
                 return cast(TadoData, self.data)
             raise UpdateFailed(redact(f"Unexpected error: {err}")) from None
+
+    def _back_off_after_transient_error(self) -> None:
+        """Escalate the poll interval after a failed fetch.
+
+        A failed fetch must not inherit the fast interval that was active
+        before the error: returning cached data would keep that interval
+        for the rest of the day. Backs off exponentially, capped, until a
+        fetch succeeds.
+        """
+        self._consecutive_transient_errors += 1
+        factor = min(
+            TRANSIENT_BACKOFF_MAX_FACTOR,
+            2 ** (self._consecutive_transient_errors - 1),
+        )
+        backoff_s = TRANSIENT_BACKOFF_START_S * factor
+        _LOGGER.warning(
+            "Backing off polling for %ds after %d consecutive fetch error(s)",
+            backoff_s,
+            self._consecutive_transient_errors,
+        )
+        self._set_update_interval(timedelta(seconds=backoff_s))
+
+    def _reset_transient_error_backoff(self) -> None:
+        """Clear the transient-error escalation after a successful fetch."""
+        if self._consecutive_transient_errors:
+            _LOGGER.debug(
+                "Fetch succeeded again after %d error(s), resuming normal interval",
+                self._consecutive_transient_errors,
+            )
+        self._consecutive_transient_errors = 0
 
     def _cached_data_if_poll_skipped(self) -> TadoData | None:
         """Return cached data when this cycle must not call Tado.
@@ -648,17 +683,11 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
                 "No data exists, allowing initial fetch despite disabled switch"
             )
 
-        if self.is_reduced_polling_logic_enabled:
-            conf = self._get_reduced_window_config()
-            if (
-                conf
-                and conf["interval"] == 0
-                and self._is_in_reduced_window(dt_util.now(), conf)
-            ):
-                _LOGGER.debug("In 0-polling window, skipping API call.")
-                if self.data:
-                    self.async_update_interval_local()
-                    return cast(TadoData, self.data)
+        if self._active_zero_window_conf() is not None:
+            _LOGGER.debug("In 0-polling window, skipping API call.")
+            if self.data:
+                self.async_update_interval_local()
+                return cast(TadoData, self.data)
 
         if (
             self._disable_polling_when_throttled
@@ -693,6 +722,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
         )
         data.api_status = self.rate_limit.api_status
         self.offline_fallback.note_reachable()
+        self._reset_transient_error_backoff()
         self._adjust_interval_for_auto_quota()
         # Reset force flag only after a successful fetch
         self._force_next_update = False
@@ -762,27 +792,46 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
             return max(THROTTLE_RECOVERY_INTERVAL_S, seconds_until_reset)
         return THROTTLE_RECOVERY_INTERVAL_S
 
+    def _active_zero_window_conf(self) -> dict[str, Any] | None:
+        """Reduced-window config while a 0-polling window is active now."""
+        if not self.is_reduced_polling_logic_enabled:
+            return None
+        conf = self._get_reduced_window_config()
+        if conf is None or conf.get("interval") != 0:
+            return None
+        return conf if self._is_in_reduced_window(dt_util.now(), conf) else None
+
+    def _zero_window_sleep_seconds(self, conf: dict[str, Any] | None) -> int | None:
+        """Seconds left in an active 0-polling window, or None."""
+        now = dt_util.now()
+        if not conf or conf.get("interval") != 0:
+            return None
+        if not self._is_in_reduced_window(now, conf):
+            return None
+
+        test_dt = now + timedelta(minutes=1)
+        next_reset = self.reset_tracker.get_next_reset_time()
+        while self._is_in_reduced_window(test_dt, conf) and test_dt < next_reset:
+            test_dt += timedelta(minutes=15)
+        diff = int((test_dt - now).total_seconds())
+        _LOGGER.debug("In 0-polling window. Sleeping for %ds.", diff)
+        return max(self._get_min_auto_quota_interval(), diff)
+
     def _handle_economy_window_interval(
         self, expected_hour: int | None, expected_minute: int | None
     ) -> int | None:
         """Handle polling interval during economy window."""
+        if not self.is_reduced_polling_logic_enabled:
+            return None
         conf = self._get_reduced_window_config()
-        now = dt_util.now()
-        if not conf or not self._is_in_reduced_window(now, conf):
+        if not conf or not self._is_in_reduced_window(dt_util.now(), conf):
             return None
 
-        reduced_interval = conf["interval"]
-        if reduced_interval == 0:
-            test_dt = now + timedelta(minutes=1)
-            next_reset = self.reset_tracker.get_next_reset_time()
-            while self._is_in_reduced_window(test_dt, conf) and test_dt < next_reset:
-                test_dt += timedelta(minutes=15)
-            diff = int((test_dt - now).total_seconds())
-            _LOGGER.debug("In 0-polling window. Sleeping for %ds.", diff)
-            return max(self._get_min_auto_quota_interval(), diff)
+        if conf["interval"] == 0:
+            return self._zero_window_sleep_seconds(conf)
 
-        _LOGGER.debug("In economy window. Using interval: %ds", reduced_interval)
-        return int(reduced_interval)
+        _LOGGER.debug("In economy window. Using interval: %ds", conf["interval"])
+        return int(conf["interval"])
 
     def _handle_budget_exhausted(
         self, safety_reserve: int, expected_hour: int | None = None
@@ -845,8 +894,15 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
             self.reset_tracker.get_next_reset_time()
         )
 
-        # 1. Throttling (Highest Priority)
+        # 1. Throttling (Highest Priority). An active zero window still
+        # wins: recovery polls would burn the last remaining calls.
         if self.rate_limit.is_throttled:
+            if (
+                sleep := self._zero_window_sleep_seconds(
+                    self._active_zero_window_conf()
+                )
+            ) is not None:
+                return sleep
             return self._handle_throttled_interval(seconds_until_reset)
 
         # 2. Economy Window (if active)
@@ -1940,14 +1996,15 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
         self.async_update_listeners()
 
     def async_update_interval_local(self) -> None:
-        """Recalculate and set the update interval immediately."""
-        new_interval_s = self._calculate_auto_quota_interval()
+        """Recalculate and set the update interval immediately.
+
+        Delegates to _adjust_interval_for_auto_quota so proxy jitter is
+        applied here too, not only after a fetch.
+        """
         if not self.is_polling_enabled:
             self._set_update_interval(None)
-        elif new_interval_s is None:
-            self._set_update_interval(self._base_poll_interval())
-        else:
-            self._set_update_interval(timedelta(seconds=new_interval_s))
+            return
+        self._adjust_interval_for_auto_quota()
 
     async def async_set_child_lock(self, serial_no: str, enabled: bool) -> None:
         """Set child lock for a device."""
