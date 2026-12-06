@@ -36,6 +36,7 @@ from .const import (
     CONF_AUTO_API_QUOTA_PERCENT,
     CONF_CALL_JITTER_ENABLED,
     CONF_CAPABILITIES_REFRESH_INTERVAL,
+    CONF_CLOUD_OPEN_WINDOW_TIMEOUT_MIN,
     CONF_DEBOUNCE_TIME,
     CONF_DISABLE_POLLING_WHEN_THROTTLED,
     CONF_FEATURE_DEW_POINT,
@@ -80,6 +81,7 @@ from .const import (
     CONF_WINDOW_RESUME_BATCH_S,
     DEFAULT_AUTO_API_QUOTA_PERCENT,
     DEFAULT_CAPABILITIES_REFRESH_INTERVAL,
+    DEFAULT_CLOUD_OPEN_WINDOW_TIMEOUT_MIN,
     DEFAULT_DEBOUNCE_TIME,
     DEFAULT_FEATURE_DEW_POINT,
     DEFAULT_FEATURE_FLOW_TEMP,
@@ -118,10 +120,12 @@ from .const import (
     LOG_LEVELS,
     MAX_API_QUOTA,
     MAX_AUTO_QUOTA_INTERVAL_S,
+    MAX_CLOUD_OPEN_WINDOW_TIMEOUT_MIN,
     MAX_OFFSET_CAL_COOLDOWN_S,
     MAX_QUOTA_SAFETY_RESERVE,
     MAX_WINDOW_RESUME_BATCH_S,
     MIN_AUTO_QUOTA_INTERVAL_S,
+    MIN_CLOUD_OPEN_WINDOW_TIMEOUT_MIN,
     MIN_DEBOUNCE_TIME,
     MIN_OFFSET_POLL_INTERVAL,
     MIN_QUOTA_SAFETY_RESERVE,
@@ -242,6 +246,7 @@ class TadoHijackCommonFlow:
                 CONF_WINDOW_RESUME_BATCH,
                 CONF_WINDOW_RESUME_BATCH_S,
                 CONF_OFFSET_CAL_WINDOW_SETTLE_S,
+                CONF_CLOUD_OPEN_WINDOW_TIMEOUT_MIN,
             ],
             "offset": [
                 CONF_OFFSET_POLL_INTERVAL,
@@ -534,6 +539,28 @@ class TadoHijackCommonFlow:
                                     unit_of_measurement="s",
                                     mode=NumberSelectorMode.BOX,
                                 )
+                            ),
+                            **(
+                                {
+                                    vol.Optional(
+                                        CONF_CLOUD_OPEN_WINDOW_TIMEOUT_MIN,
+                                        default=self._get_current_data(
+                                            CONF_CLOUD_OPEN_WINDOW_TIMEOUT_MIN,
+                                            DEFAULT_CLOUD_OPEN_WINDOW_TIMEOUT_MIN,
+                                        ),
+                                    ): NumberSelector(
+                                        NumberSelectorConfig(
+                                            min=MIN_CLOUD_OPEN_WINDOW_TIMEOUT_MIN,
+                                            max=MAX_CLOUD_OPEN_WINDOW_TIMEOUT_MIN,
+                                            step=1,
+                                            unit_of_measurement="min",
+                                            mode=NumberSelectorMode.BOX,
+                                        )
+                                    )
+                                }
+                                if self._get_current_data(CONF_GENERATION, GEN_CLASSIC)
+                                == GEN_CLASSIC
+                                else {}
                             ),
                         }
                     ),

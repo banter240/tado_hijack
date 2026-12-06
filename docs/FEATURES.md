@@ -131,6 +131,8 @@ The native timeout number is minutes, 0–1439, on classic heating zones that re
 
 Every heating zone also creates `binary_sensor.cloud_open_window`, on while Tado's own open-window detection reports that zone. The name carries the source: this is Tado's cloud opinion, not a physical contact. Each generation signals differently in the same zone poll (no extra call): Tado X sets `openWindow.activated`; a classic zone only attaches the `openWindow` object while a detection is active, so its presence means open. That detection window is short — X rooms report `expiryInSeconds`, commonly 900, and classic attaches `openWindow` for the reported duration — so the reading is only meaningful when the zone poll is faster. The sensor is therefore created only when the effective daily limit is at least `API_QUOTA_STANDARD` (1000), checked when entities load; `simulated_daily_limit` counts, so a rehearsal budget also drops it. On a 100-call budget the zone poll runs about every 28–37 minutes ([QUOTA_100.md](QUOTA_100.md)), longer than the window, so an open-and-close between two polls never shows.
 
+Without Auto-Assist, classic homes report `openWindowDetected: true` with no `openWindow` object attached. That raw flag can linger far past the detection, so on classic the sensor mirrors it only for the configured `cloud_open_window_timeout` minutes (default 15, 0 keeps the raw flag), then clears locally and stays off until a fresh poll reports `false`. Held episodes persist under `cloud_open_window_episodes` and survive restarts; a classic `openWindow` session overrides any local hold. The timeout is exposed as `number.tado_<home>_cloud_open_window_timeout` and in Configure → Windows.
+
 ---
 
 ## Offline valves

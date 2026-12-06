@@ -422,6 +422,9 @@
       "linked_resume_delay": {
         "name": "Zpoždění propojeného obnovení"
       },
+      "cloud_open_window_timeout": {
+        "name": "Časový limit detekce otevřeného okna"
+      },
       "target_temperature": {
         "name": "Cílová teplota"
       },

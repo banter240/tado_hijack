@@ -114,6 +114,7 @@ from .helpers.ac_overlay import pick_cap_value, resolve_ac_attr
 from .helpers.api_manager import TadoApiManager
 from .helpers.auth_manager import AuthManager
 from .helpers.availability_tracker import AvailabilityTracker
+from .helpers.cloud_open_window import CloudOpenWindowTracker
 from .helpers.data_manager import TadoDataManager, UnifiedDataProvider
 from .helpers.device_linker import get_climate_entity_id, update_serial_aliases
 from .helpers.entity_resolver import EntityResolver
@@ -398,6 +399,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
         self.local_proxy = LocalProxyManager(self)
         self.recovery_queue = LocalRecoveryQueue(self, self.availability_tracker)
         self.linked_resume = LinkedResume(self)
+        self.cloud_open_window = CloudOpenWindowTracker(self)
         self.offline_fallback = OfflineFallback(self)
         self.recovery_listener = LocalRecoveryListener(
             hass, self, self.availability_tracker, self.recovery_queue
@@ -445,6 +447,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
 
     async def async_setup(self) -> None:
         """Set up coordinator and load persistent state."""
+        await self.cloud_open_window.async_restore()
         tracker_data = await self.storage.async_get("reset_tracker")
         if tracker_data:
             self.reset_tracker.load_dict(tracker_data)
@@ -722,12 +725,18 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
         )
         data.api_status = self.rate_limit.api_status
         self.offline_fallback.note_reachable()
+        self.window_controller.note_fresh_cloud_data()
         self._reset_transient_error_backoff()
         self._adjust_interval_for_auto_quota()
         # Reset force flag only after a successful fetch
         self._force_next_update = False
         self._start_post_fetch_tasks()
         return cast(TadoData, data)
+
+    def note_zone_poll(self, states: dict[str, Any]) -> None:
+        """Fan a fresh zone-state observation out to the observers."""
+        self.linked_resume.note_zone_poll(states)
+        self.cloud_open_window.note_zone_poll(states)
 
     def _apply_fetched_metadata(self) -> None:
         """Copy zones, devices, and bridges from the fetch that just finished."""
@@ -1199,6 +1208,8 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
         self.hot_water_duration.shutdown()
         self.window_controller.shutdown()
         self.linked_resume.shutdown()
+        self.cloud_open_window.shutdown()
+
         self.offline_fallback.shutdown()
         self.recovery_listener.shutdown()
         self.availability_tracker.shutdown()
@@ -1298,6 +1309,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
             self.data.home_state = await self._tado.get_home_state()
         if "zone" in types:
             self.data.zone_states = await self._tado.get_zone_states()
+            self.note_zone_poll(self.data.zone_states)
 
         self.update_rate_limit_local(silent=False)
 

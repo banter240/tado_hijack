@@ -422,6 +422,9 @@
       "linked_resume_delay": {
         "name": "Linked Resume Delay"
       },
+      "cloud_open_window_timeout": {
+        "name": "Cloud Open Window Timeout"
+      },
       "target_temperature": {
         "name": "Target Temperature"
       },

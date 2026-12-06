@@ -630,11 +630,7 @@ so both generations expose the same attributes:
   field is typed Any, so pydantic keeps it a plain dict; the getter handles
   the dict and an object form.
 
-The classic ZoneState carries no openWindowDetected flag (that field only
-exists in the mobile API); a classic zone signals an active detection purely
-by attaching the openWindow object to the zone state, which tadoasync lifts
-into open_window_attr. The cloud_open_window sensor therefore duck-types:
-open_window_detected (X) or open_window_attr is not None (classic).
+The classic ZoneState carries an `openWindowDetected` flag that tadoasync drops (no field alias, and its resolver conflates non-None with True), so the client enforces the exact bool from the raw `zoneStates` payload after `update_zone_data`. A classic zone also signals an active Auto-Assist session by attaching the `openWindow` object to the zone state, which tadoasync lifts into open_window_attr. The cloud_open_window sensor therefore duck-types: open_window_detected (X and raw classic flag) or open_window_attr is not None (classic session). On classic, the tracker in `helpers/cloud_open_window.py` wraps the raw flag with the configured hold timeout.
 
 Why: Without duck-typing, every coordinator line would require
 if self.generation == GEN_X ... else ... — unmaintainable.

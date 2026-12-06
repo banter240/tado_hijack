@@ -77,13 +77,15 @@ class TadoHijackClient(Tado):
         }
 
         for zone_id, zone_state in zone_states.items():
-            activity = (obj["zoneStates"].get(zone_id) or {}).get(
-                "activityDataPoints"
-            ) or {}
+            raw_zone = obj["zoneStates"].get(zone_id) or {}
+            activity = raw_zone.get("activityDataPoints") or {}
             flow = (activity.get("boilerFlowTemperature") or {}).get("celsius")
             if flow is not None:
                 cast(Any, zone_state).boiler_flow_temp = float(flow)
             await self.update_zone_data(zone_state)
+            # tadoasync conflates non-None with True and update_zone_data()
+            # resolves None to False, so the raw payload is authoritative.
+            zone_state.open_window_detected = bool(raw_zone.get("openWindowDetected"))
 
         return zone_states
 
