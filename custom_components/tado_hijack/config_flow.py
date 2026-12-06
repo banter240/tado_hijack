@@ -303,7 +303,12 @@ class TadoHijackCommonFlow:
         """Handle single-page configuration with collapsible sections."""
         if user_input is None:
             window_options: dict[Any, Any] = {}
-            if self._get_current_data(CONF_GENERATION, GEN_CLASSIC) == GEN_CLASSIC:
+            if self._get_current_data(CONF_GENERATION, GEN_CLASSIC) in (
+                "v2",
+                "v3",
+                "v2_v3",
+                GEN_CLASSIC,
+            ):
                 window_options[
                     vol.Optional(
                         CONF_CLOUD_OPEN_WINDOW_TIMEOUT_MIN,

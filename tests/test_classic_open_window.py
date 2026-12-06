@@ -612,8 +612,28 @@ def test_options_flow_exposes_cloud_open_window_timeout_only_for_classic() -> No
             str(getattr(key, "schema", key)) for key in window_section.schema.schema
         }
 
-    assert CONF_CLOUD_OPEN_WINDOW_TIMEOUT_MIN in _window_keys(GEN_CLASSIC)
+    for classic_gen in (GEN_CLASSIC, "v2", "v3", "v2_v3"):
+        assert CONF_CLOUD_OPEN_WINDOW_TIMEOUT_MIN in _window_keys(classic_gen)
     assert CONF_CLOUD_OPEN_WINDOW_TIMEOUT_MIN not in _window_keys(GEN_X)
+
+
+def test_stale_queued_timer_callback_does_not_clear_rescheduled_hold() -> None:
+    env = _FakeTrackerEnv({CONF_CLOUD_OPEN_WINDOW_TIMEOUT_MIN: 5})
+    env.poll({"1": _raw_state(detected=True)})
+    assert len(env.scheduled) == 1
+    stale_callback = env.scheduled[0][1]
+
+    # Reschedule to a longer timeout, then simulate the old queued callback running.
+    asyncio.run(env.tracker.async_set_timeout_minutes(30))
+    assert env.active_timer_delays() == [1800.0]
+    stale_callback(env.now)
+
+    assert _is_cloud_open_window(env.coordinator, 1) is True
+    assert env.active_timer_delays() == [1800.0]
+
+    # The replacement timer still clears the hold when it fires.
+    assert env.fire_active_timers() == 1
+    assert _is_cloud_open_window(env.coordinator, 1) is False
 
 
 def test_tracker_flush_clears_dirty_flag(tmp_path: Path) -> None:
@@ -635,4 +655,27 @@ async def _check_flush_clears_dirty_flag(tmp_path: Path) -> None:
     with patch.object(env.tracker._store, "async_save", new=AsyncMock()) as mock_save:
         await env.tracker.async_flush()
         mock_save.assert_not_awaited()
+    env.tracker.shutdown()
+
+
+def test_tracker_flush_handles_storage_error_without_raising(tmp_path: Path) -> None:
+    asyncio.run(_check_flush_handles_storage_error(tmp_path))
+
+
+async def _check_flush_handles_storage_error(tmp_path: Path) -> None:
+    hass = HomeAssistant(str(tmp_path))
+    env = _FakeTrackerEnv()
+    env.coordinator.hass = hass
+    await env.tracker.async_restore()
+    env.poll({"1": _raw_state(detected=True)})
+
+    assert env.tracker._store is not None
+    with patch.object(
+        env.tracker._store,
+        "async_save",
+        new=AsyncMock(side_effect=OSError("disk full")),
+    ):
+        await env.tracker.async_flush()
+
+    assert env.tracker._changed is True
     env.tracker.shutdown()

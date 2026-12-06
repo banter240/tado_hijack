@@ -55,6 +55,7 @@ class CloudOpenWindowTracker:
         self._clock = clock or (lambda: epoch_offset + time.monotonic())
         self._scheduler = scheduler or self._default_scheduler
         self._timers: dict[int, Callable[[], None]] = {}
+        self._timer_tokens: dict[int, object] = {}
         # Missing = armed; a start time = holding; None = waiting for cloud reset.
         self._episodes: dict[int, float | None] = {}
         self._last_raw_detected: dict[int, bool] = {}
@@ -138,7 +139,11 @@ class CloudOpenWindowTracker:
     async def async_flush(self) -> None:
         """Finish saving changes before an integration reload."""
         if self._store is not None and self._changed:
-            await self._store.async_save(self._snapshot())
+            try:
+                await self._store.async_save(self._snapshot())
+            except Exception as err:
+                _LOGGER.warning("Failed to persist cloud open-window state: %s", err)
+                return
             self._changed = False
 
     def note_zone_poll(self, zone_states: dict[str, Any]) -> None:
@@ -237,14 +242,20 @@ class CloudOpenWindowTracker:
             self._store.async_delay_save(self._snapshot)
 
     def _cancel_timer(self, zone_id: int) -> None:
+        self._timer_tokens.pop(zone_id, None)
         if unsub := self._timers.pop(zone_id, None):
             unsub()
 
     def _arm_timer(self, zone_id: int, delay_s: float) -> None:
         self._cancel_timer(zone_id)
+        token = object()
+        self._timer_tokens[zone_id] = token
 
         @callback
         def _fired(_now: object) -> None:
+            if self._timer_tokens.get(zone_id) is not token:
+                return
+            self._timer_tokens.pop(zone_id, None)
             self._timers.pop(zone_id, None)
             if not self._stopped and self._episodes.get(zone_id) is not None:
                 self._expire_zone(zone_id)
