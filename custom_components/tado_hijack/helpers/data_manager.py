@@ -582,6 +582,7 @@ class TadoDataManager:
         self._zones_init = True
         self._merge_zone_states(states)
         self.coordinator.linked_resume.note_zone_poll(states)
+        self.coordinator.cloud_open_window.note_zone_poll(states)
         return states
 
     async def _fetch_metadata(self, now: float) -> None:

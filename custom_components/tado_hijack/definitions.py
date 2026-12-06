@@ -98,8 +98,10 @@ from .const import (
     DEFAULT_WINDOW_RESUME_BATCH_S,
     GEN_CLASSIC,
     GEN_X,
+    MAX_CLOUD_OPEN_WINDOW_TIMEOUT_MIN,
     MAX_LINKED_RESUME_DELAY_S,
     MAX_WINDOW_DELAY_S,
+    MIN_CLOUD_OPEN_WINDOW_TIMEOUT_MIN,
     MIN_OWD_TIMEOUT_MIN,
     MIN_OWD_TIMEOUT_S,
     PROTECTION_MODE_TEMP,
@@ -1065,6 +1067,24 @@ _WINDOW_ZONE_TYPES = {
 }
 
 
+def _is_cloud_open_window(c: Any, zid: int) -> bool:
+    """Return whether cloud open-window detection is currently active."""
+    state = c.data.zone_states.get(str(zid))
+    if state is None:
+        return False
+    tracker = getattr(c, "cloud_open_window", None)
+    if tracker is not None:
+        return bool(tracker.is_open(zid, state))
+    return bool(
+        # X reports open_window_detected from openWindow.activated; classic
+        # reports openWindowDetected (rescued into open_window_detected
+        # for non-Auto-Assist detections) and/or openWindow (open_window_attr)
+        # while open-window mode is active.
+        getattr(state, "open_window_detected", False)
+        or getattr(state, "open_window_attr", None) is not None
+    )
+
+
 def _not_dummy_zone(coordinator: Any, zone_id: int) -> bool:
     """Real rooms only. A dummy zone has no window contacts."""
     dummy = coordinator.dummy_handler
@@ -1752,17 +1772,7 @@ ENTITY_DEFINITIONS: Final[list[TadoEntityDefinition]] = [
     create_zone_binary_sensor(
         key="cloud_open_window",
         supported_generations={GEN_CLASSIC, GEN_X},
-        value_fn=lambda c, zid: bool(
-            (state := c.data.zone_states.get(str(zid)))
-            and (
-                # X reports open_window_detected from openWindow.activated; classic
-                # reports openWindowDetected (rescued into open_window_detected
-                # for non-Auto-Assist detections) and/or openWindow (open_window_attr)
-                # while open-window mode is active.
-                getattr(state, "open_window_detected", False)
-                or getattr(state, "open_window_attr", None) is not None
-            )
-        ),
+        value_fn=_is_cloud_open_window,
         device_class=BinarySensorDeviceClass.WINDOW,
         supported_zone_types={ZONE_TYPE_HEATING},
         unique_id_suffix="cloud_open_window",
@@ -2370,6 +2380,21 @@ ENTITY_DEFINITIONS: Final[list[TadoEntityDefinition]] = [
         supported_generations={GEN_CLASSIC, GEN_X},
         translation_key="linked_resume_delay",
         suggested_display_precision=0,
+    ),
+    create_home_number(
+        key="cloud_open_window_timeout",
+        value_fn=lambda c: c.cloud_open_window.timeout_minutes(),
+        set_fn=lambda c, val: c.cloud_open_window.async_set_timeout_minutes(val),
+        min_value=MIN_CLOUD_OPEN_WINDOW_TIMEOUT_MIN,
+        max_value=MAX_CLOUD_OPEN_WINDOW_TIMEOUT_MIN,
+        step=1,
+        unit=UnitOfTime.MINUTES,
+        icon="mdi:window-open-variant",
+        entity_category=EntityCategory.CONFIG,
+        supported_generations={GEN_CLASSIC},
+        translation_key="cloud_open_window_timeout",
+        suggested_display_precision=0,
+        is_supported_fn=lambda c: c.rate_limit.limit >= API_QUOTA_STANDARD,
     ),
     create_home_button(
         key="resume_all_schedules",

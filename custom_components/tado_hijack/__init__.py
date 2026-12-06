@@ -272,6 +272,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TadoConfigEntry) -> bool
             await coordinator.hot_water_duration.async_restore()
     except Exception:
         coordinator.shutdown()
+        await coordinator.cloud_open_window.async_flush()
         raise
 
     return True
@@ -279,7 +280,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: TadoConfigEntry) -> bool
 
 async def async_unload_entry(hass: HomeAssistant, entry: TadoConfigEntry) -> bool:
     """Unload a config entry."""
-    entry.runtime_data.shutdown()
+    coordinator = entry.runtime_data
+    coordinator.shutdown()
+    await coordinator.cloud_open_window.async_flush()
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         object.__delattr__(entry, "runtime_data")

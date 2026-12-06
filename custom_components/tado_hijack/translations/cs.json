@@ -422,6 +422,9 @@
       "linked_resume_delay": {
         "name": "Zpoždění propojeného obnovení"
       },
+      "cloud_open_window_timeout": {
+        "name": "Časový limit cloudového otevřeného okna"
+      },
       "target_temperature": {
         "name": "Cílová teplota"
       },
@@ -693,12 +696,14 @@
             "data": {
               "window_resume_batch": "Obnovení plánu zařadit do fronty a odeslat se zpožděním",
               "window_resume_batch_s": "Prodleva před odesláním obnovení plánu",
-              "offset_cal_window_settle_s": "Pauza po zavření okna"
+              "offset_cal_window_settle_s": "Pauza po zavření okna",
+              "cloud_open_window_timeout_min": "Časový limit resetu cloudového otevřeného okna (min)"
             },
             "data_description": {
               "window_resume_batch": "Propojené klima HomeKit nebo Matter zůstává při otevření, zavření i časovém limitu místní. Zóna bez místního klimatu, včetně režimu full cloud, pošle jedno ruční vypnutí do cloudu a tato volba podrží obnovení plánu, aby tyto místnosti šly v jednom odeslání. Výchozí zapnuto.",
               "window_resume_batch_s": "Sekundy, po které se drží cloudové obnovení zón bez místního klimatu. Místnosti, které se v této době zavřou nebo jim skončí časový limit, jdou v jednom odeslání. Výchozí 120. 0 odešle při dalším průchodu. Platí jen když je fronta zapnutá.",
-              "offset_cal_window_settle_s": "V režimu práh se zóna ignoruje, dokud je její okenní senzor otevřený. Kalibrace podle hodinového intervalu, která v té době vyjde, také počká. Po zavření počkat, než se ventil a čidlo v místnosti srovnají. Výchozí 300 sekund."
+              "offset_cal_window_settle_s": "V režimu práh se zóna ignoruje, dokud je její okenní senzor otevřený. Kalibrace podle hodinového intervalu, která v té době vyjde, také počká. Po zavření počkat, než se ventil a čidlo v místnosti srovnají. Výchozí 300 sekund.",
+              "cloud_open_window_timeout_min": "U Tado Classic zůstane senzor po detekci bez aktivního cloudového režimu otevřeného okna zapnutý po tuto dobu v minutách a pak se vypne. Stejná detekce se nezopakuje, dokud ji Tado nezruší. Výchozí: 15. Hodnota 0 přímo zobrazuje stav z cloudu."
             }
           },
           "offset": {
@@ -853,12 +858,14 @@
             "data": {
               "window_resume_batch": "Obnovení plánu zařadit do fronty a odeslat se zpožděním",
               "window_resume_batch_s": "Prodleva před odesláním obnovení plánu",
-              "offset_cal_window_settle_s": "Pauza po zavření okna"
+              "offset_cal_window_settle_s": "Pauza po zavření okna",
+              "cloud_open_window_timeout_min": "Časový limit resetu cloudového otevřeného okna (min)"
             },
             "data_description": {
               "window_resume_batch": "Propojené klima HomeKit nebo Matter zůstává při otevření, zavření i časovém limitu místní. Zóna bez místního klimatu, včetně režimu full cloud, pošle jedno ruční vypnutí do cloudu a tato volba podrží obnovení plánu, aby tyto místnosti šly v jednom odeslání. Výchozí zapnuto.",
               "window_resume_batch_s": "Sekundy, po které se drží cloudové obnovení zón bez místního klimatu. Místnosti, které se v této době zavřou nebo jim skončí časový limit, jdou v jednom odeslání. Výchozí 120. 0 odešle při dalším průchodu. Platí jen když je fronta zapnutá.",
-              "offset_cal_window_settle_s": "V režimu práh se zóna ignoruje, dokud je její okenní senzor otevřený. Kalibrace podle hodinového intervalu, která v té době vyjde, také počká. Po zavření počkat, než se ventil a čidlo v místnosti srovnají. Výchozí 300 sekund."
+              "offset_cal_window_settle_s": "V režimu práh se zóna ignoruje, dokud je její okenní senzor otevřený. Kalibrace podle hodinového intervalu, která v té době vyjde, také počká. Po zavření počkat, než se ventil a čidlo v místnosti srovnají. Výchozí 300 sekund.",
+              "cloud_open_window_timeout_min": "U Tado Classic zůstane senzor po detekci bez aktivního cloudového režimu otevřeného okna zapnutý po tuto dobu v minutách a pak se vypne. Stejná detekce se nezopakuje, dokud ji Tado nezruší. Výchozí: 15. Hodnota 0 přímo zobrazuje stav z cloudu."
             }
           },
           "offset": {

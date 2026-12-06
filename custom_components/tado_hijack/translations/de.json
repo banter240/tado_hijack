@@ -422,6 +422,9 @@
       "linked_resume_delay": {
         "name": "Verknüpfte Resume-Verzögerung"
       },
+      "cloud_open_window_timeout": {
+        "name": "Cloud-Offenes-Fenster-Zeitlimit"
+      },
       "target_temperature": {
         "name": "Soll-Temperatur"
       },
@@ -693,12 +696,14 @@
             "data": {
               "window_resume_batch": "„Zeitplan fortsetzen“ sammeln und verzögert senden",
               "window_resume_batch_s": "Wartezeit, bevor das Fortsetzen gesendet wird",
-              "offset_cal_window_settle_s": "Pause nach Fenster zu"
+              "offset_cal_window_settle_s": "Pause nach Fenster zu",
+              "cloud_open_window_timeout_min": "Automatisches Zurücksetzen für Cloud-Fenstererkennung (Min.)"
             },
             "data_description": {
               "window_resume_batch": "Ein verknüpftes HomeKit- oder Matter-Klima bleibt beim Öffnen, Schließen und Zeitlimit lokal. Eine Zone ohne lokales Klima, auch im Full Cloud Mode, sendet ein manuelles Aus an die Cloud, und diese Option hält das Fortsetzen, damit diese Räume einen Aufruf teilen. Standard: an.",
               "window_resume_batch_s": "Sekunden, die das Fortsetzen für Zonen ohne lokales Klima wartet. Räume, die in dieser Zeit zugehen oder deren Zeitlimit endet, teilen sich einen Aufruf. Standard: 120. 0 sendet beim nächsten Durchlauf. Nur wenn Sammeln und Verzögern an ist.",
-              "offset_cal_window_settle_s": "Im Modus Schwelle bleibt die Zone aus, solange der Fenstersensor offen ist. Eine Kalibrierung nach Stundenintervall, die in dieser Zeit fällig wird, wartet ebenfalls. Nach dem Schließen so lange warten, bis Heizkörper und Raumfühler sich angeglichen haben. Standard: 300 Sekunden."
+              "offset_cal_window_settle_s": "Im Modus Schwelle bleibt die Zone aus, solange der Fenstersensor offen ist. Eine Kalibrierung nach Stundenintervall, die in dieser Zeit fällig wird, wartet ebenfalls. Nach dem Schließen so lange warten, bis Heizkörper und Raumfühler sich angeglichen haben. Standard: 300 Sekunden.",
+              "cloud_open_window_timeout_min": "Bei Tado Classic bleibt der Sensor nach einer Erkennung ohne aktiven Cloud-Fenstermodus so viele Minuten an und schaltet dann aus. Dieselbe Meldung löst erst wieder aus, nachdem Tado sie zurückgesetzt hat. Standard: 15. Bei 0 zeigt der Sensor direkt den Cloud-Status."
             }
           },
           "offset": {
@@ -853,12 +858,14 @@
             "data": {
               "window_resume_batch": "„Zeitplan fortsetzen“ sammeln und verzögert senden",
               "window_resume_batch_s": "Wartezeit, bevor das Fortsetzen gesendet wird",
-              "offset_cal_window_settle_s": "Pause nach Fenster zu"
+              "offset_cal_window_settle_s": "Pause nach Fenster zu",
+              "cloud_open_window_timeout_min": "Automatisches Zurücksetzen für Cloud-Fenstererkennung (Min.)"
             },
             "data_description": {
               "window_resume_batch": "Ein verknüpftes HomeKit- oder Matter-Klima bleibt beim Öffnen, Schließen und Zeitlimit lokal. Eine Zone ohne lokales Klima, auch im Full Cloud Mode, sendet ein manuelles Aus an die Cloud, und diese Option hält das Fortsetzen, damit diese Räume einen Aufruf teilen. Standard: an.",
               "window_resume_batch_s": "Sekunden, die das Fortsetzen für Zonen ohne lokales Klima wartet. Räume, die in dieser Zeit zugehen oder deren Zeitlimit endet, teilen sich einen Aufruf. Standard: 120. 0 sendet beim nächsten Durchlauf. Nur wenn Sammeln und Verzögern an ist.",
-              "offset_cal_window_settle_s": "Im Modus Schwelle bleibt die Zone aus, solange der Fenstersensor offen ist. Eine Kalibrierung nach Stundenintervall, die in dieser Zeit fällig wird, wartet ebenfalls. Nach dem Schließen so lange warten, bis Heizkörper und Raumfühler sich angeglichen haben. Standard: 300 Sekunden."
+              "offset_cal_window_settle_s": "Im Modus Schwelle bleibt die Zone aus, solange der Fenstersensor offen ist. Eine Kalibrierung nach Stundenintervall, die in dieser Zeit fällig wird, wartet ebenfalls. Nach dem Schließen so lange warten, bis Heizkörper und Raumfühler sich angeglichen haben. Standard: 300 Sekunden.",
+              "cloud_open_window_timeout_min": "Bei Tado Classic bleibt der Sensor nach einer Erkennung ohne aktiven Cloud-Fenstermodus so viele Minuten an und schaltet dann aus. Dieselbe Meldung löst erst wieder aus, nachdem Tado sie zurückgesetzt hat. Standard: 15. Bei 0 zeigt der Sensor direkt den Cloud-Status."
             }
           },
           "offset": {

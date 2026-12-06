@@ -644,9 +644,13 @@ open window, while `openWindow` stays `null` unless open-window mode is
 activated manually or via Auto-Assist) and/or attach the `openWindow` object
 (lifted by `tadoasync` into `open_window_attr`). Because `tadoasync==0.2.3`
 declares `ZoneState.open_window_detected` without an alias, `tado_hijack`
-rescues `openWindowDetected` into `open_window_detected`. The
-`cloud_open_window` sensor duck-types across both generations via
-`open_window_detected or open_window_attr is not None`.
+rescues `openWindowDetected` into `open_window_detected`. On Classic,
+`CloudOpenWindowTracker` holds detection-only events for the configured duration
+(`cloud_open_window_timeout_min`, default `15` min; `0` mirrors the cloud).
+It clears locally at expiry and ignores a lingering flag until a fresh poll sees
+the flag reset. The start time and suppression state are stored per config entry
+so a reload or restart does not restart the countdown. Active Classic `openWindow`
+sessions and Tado X `openWindow.activated` still follow the native cloud state.
 
 Why: Without duck-typing, every coordinator line would require
 if self.generation == GEN_X ... else ... — unmaintainable.
