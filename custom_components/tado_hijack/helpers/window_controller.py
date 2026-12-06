@@ -117,6 +117,7 @@ class _WindowPreState:
     pending: str | None = None
     assume_schedule: bool = False
     released: bool = False
+    restored: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -136,6 +137,7 @@ class _WindowPreState:
             pending=pending,
             assume_schedule=bool(raw.get("assume_schedule")),
             released=bool(raw.get("released")),
+            restored=bool(raw.get("restored")),
         )
 
 
@@ -796,13 +798,53 @@ class WindowController:
             assume_schedule=assume_schedule,
         )
 
+    def _capture_pre_state_guarded(
+        self, zone_id: int, *, assume_schedule: bool
+    ) -> _WindowPreState:
+        """Capture, rejecting our own unresolved window-off (#229)."""
+        snap = self._capture_pre_state(zone_id, assume_schedule=assume_schedule)
+        if (
+            snap.power == POWER_OFF
+            and snap.temperature is None
+            and zone_id in self._off_active
+        ):
+            _LOGGER.info(
+                "Window open: ignoring own window-off as pre-state for zone %s",
+                zone_id,
+            )
+            snap.power = None
+        return snap
+
+    def note_fresh_cloud_data(self) -> None:
+        """Discard held pre-states once the poll mirrors the restored zone."""
+        changed = False
+        for zone_id in [zid for zid, s in self._snaps.items() if s.restored]:
+            if zone_id in self._off_active:
+                continue
+            self._snaps.pop(zone_id, None)
+            changed = True
+        if changed:
+            self._schedule_persist()
+
     async def _async_ensure_off(self, zone_id: int, *, assume_schedule: bool) -> None:
-        if zone_id not in self._snaps:
-            self._snaps[zone_id] = self._capture_pre_state(
+        snap = self._snaps.get(zone_id)
+        if (
+            snap is not None
+            and snap.restored
+            and not snap.released
+            and not snap.pending
+        ):
+            snap.restored = False
+            _LOGGER.debug(
+                "Window re-open before fresh poll: reusing pre-state for zone %s",
+                zone_id,
+            )
+        if snap is None:
+            self._snaps[zone_id] = self._capture_pre_state_guarded(
                 zone_id, assume_schedule=assume_schedule
             )
             self._schedule_persist()
-        snap = self._snaps[zone_id]
+            snap = self._snaps[zone_id]
         if snap.released:
             return
         self._off_active.add(zone_id)
@@ -824,6 +866,14 @@ class WindowController:
             return
         snap.cloud_off_sent = True
         self._schedule_persist()
+
+    def _hold_restored(self, snap: _WindowPreState) -> None:
+        """Keep a locally restored pre-state until a fresh poll confirms it (#229)."""
+        snap.restored = True
+
+    def _hold_released(self, snap: _WindowPreState) -> None:
+        """Mark a timeout-resumed pre-state as spent."""
+        snap.released = True
 
     def _show(
         self,
@@ -872,7 +922,7 @@ class WindowController:
         if self._epoch.get(zone_id) != epoch:
             return
         if still_open:
-            snap.released = True
+            self._hold_released(snap)
         wants_resume = self._schedule_resume_wanted(zone_id, snap)
         if wants_resume and snap.cloud_off_sent:
             self._queue_cloud_intent(zone_id, snap, _PENDING_RESUME)
@@ -883,7 +933,7 @@ class WindowController:
             self._coordinator.async_update_listeners()
             _LOGGER.info("Window closed: local restore zone %s (no cloud)", zone_id)
             if not still_open:
-                self._snaps.pop(zone_id, None)
+                self._hold_restored(snap)
         self._schedule_persist()
 
     def _queue_cloud_intent(
@@ -1095,7 +1145,7 @@ class WindowController:
         snap.pending = None
         self._disarm_if_idle()
         if still_open:
-            snap.released = True
+            self._hold_released(snap)
         epoch = self._bump(zone_id)
         await self._async_restore_local(zone_id, snap)
         if self._epoch.get(zone_id) != epoch:
@@ -1112,7 +1162,7 @@ class WindowController:
             zone_id,
         )
         if not still_open:
-            self._snaps.pop(zone_id, None)
+            self._hold_restored(snap)
         self._schedule_persist()
 
     async def _async_cloud_off(self, zone_id: int) -> None:
