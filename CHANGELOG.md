@@ -1,3 +1,35 @@
+## [5.15.0-dev.1](https://github.com/banter240/tado_hijack/compare/v5.14.1-dev.2...v5.15.0-dev.1) (2026-12-06)
+
+### ✨ New Features
+
+* feat(window): rescue classic openWindowDetected with auto-clear timeout
+
+  Adapted from PR #230 (https://github.com/banter240/tado_hijack/pull/230),
+  reworked to house conventions.
+
+  Without Auto-Assist, classic homes report openWindowDetected: true with
+
+### 🐛 Bug Fixes
+
+* fix(window): keep restored pre-state until a fresh cloud poll (#229)
+
+  A quick close -> re-open -> close sequence after a local-only restore
+  could capture the integration's own window-off as the new pre-state:
+  the restore cleared the optimistic state and popped the snapshot, so the
+  re-open fell back to a stale cloud poll that still showed the zone OFF
+  (from our own window off). Every later close then 'restored' the zone to
+  OFF indefinitely.
+
+  - _async_finish_local/_async_resume (local, no cloud resume): mark the
+    snapshot restored=True instead of popping it
+  - _async_ensure_off: reuse a restored snapshot on re-open instead of
+    capturing fresh (and possibly stale) state
+  - _capture_pre_state_guarded: never accept our own window-off as a
+    pre-state while an episode is active
+  - note_fresh_cloud_data (after each successful full fetch): drop
+    restored snapshots once the cloud mirrors reality again
+  - restored flag round-trips through persistence (HA restart mid-flap)
+
 ## [5.14.1-dev.2](https://github.com/banter240/tado_hijack/compare/v5.14.1-dev.1...v5.14.1-dev.2) (2026-12-05)
 
 ### 🐛 Bug Fixes
