@@ -208,6 +208,9 @@
       },
       "current_flow_temperature": {
         "name": "Aktuální teplota vstupu"
+      },
+      "boiler_therm_interface": {
+        "name": "Typ rozhraní kotle"
       }
     },
     "binary_sensor": {
@@ -301,6 +304,9 @@
       },
       "cloud_open_window": {
         "name": "Otevřené okno (cloud)"
+      },
+      "boiler_wiring_connected": {
+        "name": "Kotelové zapojení připojeno"
       }
     },
     "switch": {
@@ -739,7 +745,8 @@
               "outdoor_weather_entity": "Senzor doporučení větrání (Vyžaduje entitu počasí)",
               "outdoor_temp_entity": "Senzor doporučení větrání (Používá venkovní senzory)",
               "outdoor_humidity_entity": "Senzor doporučení větrání (Používá venkovní senzory)",
-              "ventilation_ah_threshold": "Práh větrání (g/m³)"
+              "ventilation_ah_threshold": "Práh větrání (g/m³)",
+              "feature_bridge_flow_temp": "Teplota výstupu kotle přes Bridge"
             },
             "data_description": {
               "full_cloud_mode": "Klimatické entity přes cloudové dotazování místo přes HomeKit/Matter. Povinné pro V2 bridge (GW), protože nepodporují HomeKit. Změna znovu načte integraci, cloudové klimaty a místní proxy se tak vymění bez restartu Home Assistenta. Náklady na dotazování se nemění; řídicí příkazy se stanou voláními API.",
@@ -752,7 +759,8 @@
               "outdoor_weather_entity": "Vyberte entitu počasí (např. weather.home), která poskytuje venkovní teplotu a vlhkost. To je nezbytné pro výpočet vnitřní absolutní vlhkosti a pro aktivaci senzorů 'Doporučeno větrat'. Senzor hlásí 'Ano', když otevření oken efektivně sníží vnitřní vlhkost.",
               "outdoor_temp_entity": "Volitelné: senzor venkovní teploty (device_class=temperature) používaný spolu se senzorem vlhkosti. Přesnější než předpověď počasí. Má přednost před entitou počasí, pokud jsou nastaveny obě.",
               "outdoor_humidity_entity": "Volitelné: senzor venkovní vlhkosti (device_class=humidity) používaný spolu se senzorem teploty. Přesnější než předpověď počasí. Má přednost před entitou počasí, pokud jsou nastaveny obě.",
-              "ventilation_ah_threshold": "Minimální rozdíl absolutní vlhkosti mezi vnitřkem a venkem potřebný k tomu, aby se 'Doporučeno větrat' změnilo na 'Ano'. Hodnota 1.0 g/m³ (gramů vody na metr krychlový vzduchu) zajišťuje, že venkovní vzduch je výrazně sušší než vnitřní před doporučením vyvětrat. Zabraňuje přeskakování senzoru. Výchozí: 1.0."
+              "ventilation_ah_threshold": "Minimální rozdíl absolutní vlhkosti mezi vnitřkem a venkem potřebný k tomu, aby se 'Doporučeno větrat' změnilo na 'Ano'. Hodnota 1.0 g/m³ (gramů vody na metr krychlový vzduchu) zajišťuje, že venkovní vzduch je výrazně sušší než vnitřní před doporučením vyvětrat. Zabraňuje přeskakování senzoru. Výchozí: 1.0.",
+              "feature_bridge_flow_temp": "Domácnosti Classic. Druhý zdroj teploty výstupu kotle: Internet Bridge se dotazuje přímo pomocí authKey vytištěného na zařízení (jako aplikace Tado). Pokrývá kotle, které cloud nezpravuje, např. Bosch EMS. Vyžaduje bridge auth key v sekci API Proxy & Pokročilé. Žádné OAuth kvóty. Výchozí vypnuto."
             }
           },
           "advanced": {
@@ -764,7 +772,8 @@
               "jitter_percent": "Rozsah náhodného rozptýlení (± %)",
               "debounce_time": "Prodleva slučování požadavků (sekundy)",
               "log_level": "Úroveň logování",
-              "log_version_prefix": "Zobrazit verzi v lozích"
+              "log_version_prefix": "Zobrazit verzi v lozích",
+              "bridge_auth_key": "Auth klíč Internet Bridge"
             },
             "data_description": {
               "api_proxy_url": "Pokročilé: Základní URL adresa lokální instance tado-api-proxy. NEZAHRNUJTE /api/v2. Podrobnosti naleznete v README.",
@@ -773,7 +782,8 @@
               "jitter_percent": "Síla náhodné odchylky pro dotazy a volání. Výchozí 10% (např. 60s -> 54-66s).",
               "debounce_time": "Časové okno pro sběr rychlých změn před odesláním do API. Výchozí 5s.",
               "log_level": "Ovládá podrobnost protokolů. DEBUG ukazuje všechny API interakce (maskované), INFO ukazuje důležité systémové události.",
-              "log_version_prefix": "Přidá [vX.Y.Z] před každou zprávu v protokolu z této integrace. Díky tomu je běžící verze okamžitě viditelná v jakémkoli úryvku protokolu."
+              "log_version_prefix": "Přidá [vX.Y.Z] před každou zprávu v protokolu z této integrace. Díky tomu je běžící verze okamžitě viditelná v jakémkoli úryvku protokolu.",
+              "bridge_auth_key": "Auth klíč vytištěný na spodní straně tado Internet Bridge. Potřebný jen pro funkci teploty přes bridge. Uložen lokálně, zakrytý v logách a diagnostice."
             }
           }
         }
@@ -899,7 +909,8 @@
               "outdoor_weather_entity": "Senzor doporučení větrání (Vyžaduje entitu počasí)",
               "outdoor_temp_entity": "Senzor doporučení větrání (Používá venkovní senzory)",
               "outdoor_humidity_entity": "Senzor doporučení větrání (Používá venkovní senzory)",
-              "ventilation_ah_threshold": "Práh větrání (g/m³)"
+              "ventilation_ah_threshold": "Práh větrání (g/m³)",
+              "feature_bridge_flow_temp": "Teplota výstupu kotle přes Bridge"
             },
             "data_description": {
               "full_cloud_mode": "Klimatické entity přes cloudové dotazování místo přes HomeKit/Matter. Povinné pro V2 bridge (GW), protože nepodporují HomeKit. Změna znovu načte integraci, cloudové klimaty a místní proxy se tak vymění bez restartu Home Assistenta. Náklady na dotazování se nemění; řídicí příkazy se stanou voláními API.",
@@ -912,7 +923,8 @@
               "outdoor_weather_entity": "Vyberte entitu počasí (např. weather.home), která poskytuje venkovní teplotu a vlhkost. To je nezbytné pro výpočet vnitřní absolutní vlhkosti a pro aktivaci senzorů 'Doporučeno větrat'. Senzor hlásí 'Ano', když otevření oken efektivně sníží vnitřní vlhkost.",
               "outdoor_temp_entity": "Volitelné: senzor venkovní teploty (device_class=temperature) používaný spolu se senzorem vlhkosti. Přesnější než předpověď počasí. Má přednost před entitou počasí, pokud jsou nastaveny obě.",
               "outdoor_humidity_entity": "Volitelné: senzor venkovní vlhkosti (device_class=humidity) používaný spolu se senzorem teploty. Přesnější než předpověď počasí. Má přednost před entitou počasí, pokud jsou nastaveny obě.",
-              "ventilation_ah_threshold": "Minimální rozdíl absolutní vlhkosti mezi vnitřkem a venkem potřebný k tomu, aby se 'Doporučeno větrat' změnilo na 'Ano'. Hodnota 1.0 g/m³ (gramů vody na metr krychlový vzduchu) zajišťuje, že venkovní vzduch je výrazně sušší než vnitřní před doporučením vyvětrat. Zabraňuje přeskakování senzoru. Výchozí: 1.0."
+              "ventilation_ah_threshold": "Minimální rozdíl absolutní vlhkosti mezi vnitřkem a venkem potřebný k tomu, aby se 'Doporučeno větrat' změnilo na 'Ano'. Hodnota 1.0 g/m³ (gramů vody na metr krychlový vzduchu) zajišťuje, že venkovní vzduch je výrazně sušší než vnitřní před doporučením vyvětrat. Zabraňuje přeskakování senzoru. Výchozí: 1.0.",
+              "feature_bridge_flow_temp": "Domácnosti Classic. Druhý zdroj teploty výstupu kotle: Internet Bridge se dotazuje přímo pomocí authKey vytištěného na zařízení (jako aplikace Tado). Pokrývá kotle, které cloud nezpravuje, např. Bosch EMS. Vyžaduje bridge auth key v sekci API Proxy & Pokročilé. Žádné OAuth kvóty. Výchozí vypnuto."
             }
           },
           "advanced": {
@@ -924,7 +936,8 @@
               "jitter_percent": "Rozsah náhodného rozptýlení (± %)",
               "debounce_time": "Prodleva slučování požadavků (sekundy)",
               "log_level": "Úroveň logování",
-              "log_version_prefix": "Zobrazit verzi v lozích"
+              "log_version_prefix": "Zobrazit verzi v lozích",
+              "bridge_auth_key": "Auth klíč Internet Bridge"
             },
             "data_description": {
               "api_proxy_url": "Pokročilé: Základní URL adresa lokální instance tado-api-proxy. NEZAHRNUJTE /api/v2. Podrobnosti naleznete v README.",
@@ -933,7 +946,8 @@
               "jitter_percent": "Síla náhodné odchylky pro dotazy a volání. Výchozí 10% (např. 60s -> 54-66s).",
               "debounce_time": "Časové okno pro sběr rychlých změn před odesláním do API. Výchozí 5s.",
               "log_level": "Ovládá podrobnost protokolů. DEBUG ukazuje všechny API interakce (maskované), INFO ukazuje důležité systémové události.",
-              "log_version_prefix": "Přidá [vX.Y.Z] před každou zprávu v protokolu z této integrace. Díky tomu je běžící verze okamžitě viditelná v jakémkoli úryvku protokolu."
+              "log_version_prefix": "Přidá [vX.Y.Z] před každou zprávu v protokolu z této integrace. Díky tomu je běžící verze okamžitě viditelná v jakémkoli úryvku protokolu.",
+              "bridge_auth_key": "Auth klíč vytištěný na spodní straně tado Internet Bridge. Potřebný jen pro funkci teploty přes bridge. Uložen lokálně, zakrytý v logách a diagnostice."
             }
           }
         }

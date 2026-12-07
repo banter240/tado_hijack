@@ -38,6 +38,8 @@ _HARD_REDACT_KEYS = frozenset(
         "refresh_token",
         "access_token",
         "proxy_token",
+        "bridge_auth_key",
+        "authkey",
         "secret",
         "password",
         "email",

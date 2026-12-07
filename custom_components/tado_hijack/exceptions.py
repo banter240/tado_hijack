@@ -24,6 +24,14 @@ class TadoCommunicationError(TadoBridgeError):
     """Error communicating with Tado API."""
 
 
+class TadoCredentialError(TadoBridgeError):
+    """Static credential rejection (authKey/serial wrong, HTTP 401/403/404).
+
+    Not worth retrying until the user changes the credential; callers latch
+    the affected source off after seeing this once.
+    """
+
+
 class TadoOfflineError(TadoBridgeError):
     """Tado cannot be called. The last change is kept until it answers."""
 

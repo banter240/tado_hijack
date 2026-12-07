@@ -646,6 +646,8 @@ def create_home_binary_sensor(
     entity_category: EntityCategory | None = None,
     translation_key: str | None = None,
     unique_id_suffix: str | None = None,
+    supported_generations: set[str] | None = None,
+    is_supported_fn: Any = None,
 ) -> TadoEntityDefinition:
     """Create a binary sensor for the Tado Home."""
     return _create_definition(
@@ -658,6 +660,8 @@ def create_home_binary_sensor(
         entity_category=entity_category,
         translation_key=translation_key,
         unique_id_suffix=unique_id_suffix,
+        supported_generations=supported_generations,
+        is_supported_fn=is_supported_fn,
     )
 
 
@@ -795,12 +799,37 @@ def _get_current_flow_temperature(c: Any) -> float | None:
 
 
 def _find_boiler_flow_temp(c: Any) -> tuple[float, str] | None:
-    """First zone reporting a boiler flow temperature, with its zone id."""
+    """First zone reporting a boiler flow temperature, with its zone id.
+
+    Falls back to the authKey bridge wiring state for homes whose cloud
+    poll never carries the field (EMS-class buses, Discussion #219). The
+    zone-states value wins when present: it rides the regular poll and is
+    fresher than the bridge's cached snapshot.
+    """
     for zid, state in (c.data.zone_states or {}).items():
         flow = getattr(state, "boiler_flow_temp", None)
         if flow is not None:
             return float(flow), str(zid)
+    wiring = _last_wiring_state(c)
+    if wiring is not None and wiring.output_temperature is not None:
+        return float(wiring.output_temperature), "bridge"
     return None
+
+
+def _last_wiring_state(c: Any) -> Any:
+    """Return the last bridge wiring state, or None (single accessor)."""
+    return getattr(c.data, "boiler_wiring", None)
+
+
+def _get_wiring_field(c: Any, field: str) -> Any:
+    """Return a scalar field of the last bridge wiring state."""
+    wiring = _last_wiring_state(c)
+    return getattr(wiring, field, None) if wiring is not None else None
+
+
+def _wiring_supported(c: Any) -> bool:
+    """Bridge-wiring entities exist once the first wiring state arrived."""
+    return _last_wiring_state(c) is not None
 
 
 def _boiler_flow_supported(c: Any) -> bool:
@@ -1430,6 +1459,22 @@ ENTITY_DEFINITIONS: Final[list[TadoEntityDefinition]] = [
         icon="mdi:water-boiler",
         supported_generations={GEN_X},
         is_supported_fn=_flow_temp_supported,
+    ),
+    create_home_sensor(
+        key="boiler_therm_interface",
+        value_fn=lambda c: _get_wiring_field(c, "therm_interface_type"),
+        icon="mdi:cable-data",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        supported_generations={GEN_CLASSIC},
+        is_supported_fn=_wiring_supported,
+    ),
+    create_home_binary_sensor(
+        key="boiler_wiring_connected",
+        value_fn=lambda c: _get_wiring_field(c, "device_connected"),
+        device_class=BinarySensorDeviceClass.CONNECTIVITY,
+        icon="mdi:boiler",
+        supported_generations={GEN_CLASSIC},
+        is_supported_fn=_wiring_supported,
     ),
     create_home_binary_sensor(
         key="heating_demand",

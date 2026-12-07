@@ -26,4 +26,15 @@
       regexTarget = "line"
       regexes = [
           'token_rotated',
+          'wiring_client',
+          'wiring_state',
+          'KNOWN_THERM_INTERFACE_TYPES',
+          'unavailable \(transient\)',
+          'TadoCommunicationError: transport failure',
+          '_last_away_poll',
+          '_last_timetable_poll',
+          '_last_schedule_poll',
+          '_last_capabilities_poll',
+          'POISON-AUTHKEY',
+          '_POISON_KEY',
       ]

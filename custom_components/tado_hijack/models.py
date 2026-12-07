@@ -47,6 +47,8 @@ class TadoData:
     capabilities: dict[int, Capabilities] = field(default_factory=dict)
     offsets: dict[str, TemperatureOffset] = field(default_factory=dict)
     away_config: dict[int, float] = field(default_factory=dict)
+    # Classic only: last bridge wiring state (authKey source, opt-in).
+    boiler_wiring: Any = None
 
 
 class CommandType(StrEnum):

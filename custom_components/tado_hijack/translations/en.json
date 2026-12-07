@@ -208,6 +208,9 @@
       },
       "current_flow_temperature": {
         "name": "Current Flow Temperature"
+      },
+      "boiler_therm_interface": {
+        "name": "Boiler Interface Type"
       }
     },
     "binary_sensor": {
@@ -301,6 +304,9 @@
       },
       "cloud_open_window": {
         "name": "Cloud Open Window"
+      },
+      "boiler_wiring_connected": {
+        "name": "Boiler Wiring Connected"
       }
     },
     "switch": {
@@ -739,7 +745,8 @@
               "outdoor_weather_entity": "Ventilation Recommendation Sensor (Requires Weather Entity)",
               "outdoor_temp_entity": "Ventilation Recommendation Sensor (Uses Outdoor Sensors)",
               "outdoor_humidity_entity": "Ventilation Recommendation Sensor (Uses Outdoor Sensors)",
-              "ventilation_ah_threshold": "Ventilation Threshold (g/m³)"
+              "ventilation_ah_threshold": "Ventilation Threshold (g/m³)",
+              "feature_bridge_flow_temp": "Boiler Flow Temperature via Bridge"
             },
             "data_description": {
               "full_cloud_mode": "Climate entities via cloud polling instead of HomeKit/Matter. Required for V2 bridges (GW) as they have no HomeKit support. Changing this reloads the integration, so cloud climates and local proxies swap without restarting Home Assistant. Polling cost stays the same; control writes become API calls.",
@@ -752,7 +759,8 @@
               "outdoor_weather_entity": "Select a weather entity (e.g., weather.home) that provides outdoor temperature and humidity. This is required to calculate indoor absolute humidity and to activate 'Ventilation Recommended' sensors. The sensor reports 'Yes' when opening windows effectively reduces indoor moisture.",
               "outdoor_temp_entity": "Optional: an outdoor temperature sensor (device_class=temperature) used together with the humidity sensor. More accurate than a weather forecast. Takes priority over the weather entity when both are set.",
               "outdoor_humidity_entity": "Optional: an outdoor humidity sensor (device_class=humidity) used together with the temperature sensor. More accurate than a weather forecast. Takes priority over the weather entity when both are set.",
-              "ventilation_ah_threshold": "Minimum absolute humidity difference between indoor and outdoor required before 'Ventilation Recommended' turns to 'Yes'. A value of 1.0 g/m³ (grams of water per cubic meter of air) ensures that outdoor air is significantly drier than indoor air before recommending ventilation. Prevents sensor chatter. Default: 1.0."
+              "ventilation_ah_threshold": "Minimum absolute humidity difference between indoor and outdoor required before 'Ventilation Recommended' turns to 'Yes'. A value of 1.0 g/m³ (grams of water per cubic meter of air) ensures that outdoor air is significantly drier than indoor air before recommending ventilation. Prevents sensor chatter. Default: 1.0.",
+              "feature_bridge_flow_temp": "Classic homes. Second source for the boiler flow temperature: the Internet Bridge is asked directly using the authKey printed on the device (like the Tado app does). Covers boilers the cloud poll does not report, e.g. Bosch EMS. Needs the bridge auth key in the API Proxy & Advanced section. No OAuth quota cost. Default off."
             }
           },
           "advanced": {
@@ -764,7 +772,8 @@
               "jitter_percent": "Jitter Strength (+/- %)",
               "debounce_time": "Debounce Time (Seconds)",
               "log_level": "Log Level",
-              "log_version_prefix": "Show Version in Logs"
+              "log_version_prefix": "Show Version in Logs",
+              "bridge_auth_key": "Internet Bridge Auth Key"
             },
             "data_description": {
               "api_proxy_url": "Advanced: Base URL of a local tado-api-proxy instance. Do NOT include /api/v2. See README for details.",
@@ -773,7 +782,8 @@
               "jitter_percent": "Strength of random variation for polls and calls. Default 10% (e.g. 60s -> 54-66s).",
               "debounce_time": "Time window to collect rapid changes before sending to API. Default 5s.",
               "log_level": "Controls the verbosity of the logs. DEBUG shows all API interactions (masked), INFO shows important system events.",
-              "log_version_prefix": "Prepends [vX.Y.Z] to every log message from this integration. Makes the running version immediately visible in any log snippet."
+              "log_version_prefix": "Prepends [vX.Y.Z] to every log message from this integration. Makes the running version immediately visible in any log snippet.",
+              "bridge_auth_key": "Auth key printed on the underside of the tado Internet Bridge. Only required for the bridge flow temperature feature. Stored locally, redacted in logs and diagnostics."
             }
           }
         }
@@ -899,7 +909,8 @@
               "outdoor_weather_entity": "Ventilation Recommendation Sensor (Requires Weather Entity)",
               "outdoor_temp_entity": "Ventilation Recommendation Sensor (Uses Outdoor Sensors)",
               "outdoor_humidity_entity": "Ventilation Recommendation Sensor (Uses Outdoor Sensors)",
-              "ventilation_ah_threshold": "Ventilation Threshold (g/m³)"
+              "ventilation_ah_threshold": "Ventilation Threshold (g/m³)",
+              "feature_bridge_flow_temp": "Boiler Flow Temperature via Bridge"
             },
             "data_description": {
               "full_cloud_mode": "Climate entities via cloud polling instead of HomeKit/Matter. Required for V2 bridges (GW) as they have no HomeKit support. Changing this reloads the integration, so cloud climates and local proxies swap without restarting Home Assistant. Polling cost stays the same; control writes become API calls.",
@@ -912,7 +923,8 @@
               "outdoor_weather_entity": "Select a weather entity (e.g., weather.home) that provides outdoor temperature and humidity. This is required to calculate indoor absolute humidity and to activate 'Ventilation Recommended' sensors. The sensor reports 'Yes' when opening windows effectively reduces indoor moisture.",
               "outdoor_temp_entity": "Optional: an outdoor temperature sensor (device_class=temperature) used together with the humidity sensor. More accurate than a weather forecast. Takes priority over the weather entity when both are set.",
               "outdoor_humidity_entity": "Optional: an outdoor humidity sensor (device_class=humidity) used together with the temperature sensor. More accurate than a weather forecast. Takes priority over the weather entity when both are set.",
-              "ventilation_ah_threshold": "Minimum absolute humidity difference between indoor and outdoor required before 'Ventilation Recommended' turns to 'Yes'. A value of 1.0 g/m³ (grams of water per cubic meter of air) ensures that outdoor air is significantly drier than indoor air before recommending ventilation. Prevents sensor chatter. Default: 1.0."
+              "ventilation_ah_threshold": "Minimum absolute humidity difference between indoor and outdoor required before 'Ventilation Recommended' turns to 'Yes'. A value of 1.0 g/m³ (grams of water per cubic meter of air) ensures that outdoor air is significantly drier than indoor air before recommending ventilation. Prevents sensor chatter. Default: 1.0.",
+              "feature_bridge_flow_temp": "Classic homes. Second source for the boiler flow temperature: the Internet Bridge is asked directly using the authKey printed on the device (like the Tado app does). Covers boilers the cloud poll does not report, e.g. Bosch EMS. Needs the bridge auth key in the API Proxy & Advanced section. No OAuth quota cost. Default off."
             }
           },
           "advanced": {
@@ -924,7 +936,8 @@
               "jitter_percent": "Jitter Strength (+/- %)",
               "debounce_time": "Debounce Time (Seconds)",
               "log_level": "Log Level",
-              "log_version_prefix": "Show Version in Logs"
+              "log_version_prefix": "Show Version in Logs",
+              "bridge_auth_key": "Internet Bridge Auth Key"
             },
             "data_description": {
               "api_proxy_url": "Advanced: Base URL of a local tado-api-proxy instance. Do NOT include /api/v2. See README for details.",
@@ -933,7 +946,8 @@
               "jitter_percent": "Strength of random variation for polls and calls. Default 10% (e.g. 60s -> 54-66s).",
               "debounce_time": "Time window to collect rapid changes before sending to API. Default 5s.",
               "log_level": "Controls the verbosity of the logs. DEBUG shows all API interactions (masked), INFO shows important system events.",
-              "log_version_prefix": "Prepends [vX.Y.Z] to every log message from this integration. Makes the running version immediately visible in any log snippet."
+              "log_version_prefix": "Prepends [vX.Y.Z] to every log message from this integration. Makes the running version immediately visible in any log snippet.",
+              "bridge_auth_key": "Auth key printed on the underside of the tado Internet Bridge. Only required for the bridge flow temperature feature. Stored locally, redacted in logs and diagnostics."
             }
           }
         }

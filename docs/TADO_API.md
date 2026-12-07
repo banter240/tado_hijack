@@ -896,9 +896,12 @@ only the endpoints outside that coverage:
 | EIQ | POST | energy-insights.tado.com homes/{id}/meterReadings | Submit meter reading |
 | OAuth2 | POST | login.tado.com/oauth2/token | Token refresh |
 | OAuth2 | POST | login.tado.com/oauth2/device_authorize | Device authorization flow |
+| Bridge API | GET | my.tado.com/api/v2/homeByBridge/{bridgeSerial}/boilerWiringInstallationState?authKey= | Wiring state incl. measured boiler output temperature. authKey from the device label, no OAuth, outside the cloud quota. Source for the opt-in bridge flow temperature (Discussion #219, EMS/UBA_BUS boilers). Spec: `security: []`, used by the model-selector webapp and installer app |
 
 # Revision History
 
+- 7 December 2026: Bridge API surface documented (homeByBridge wiring
+  state, Discussion #219); helpers/bridge_wiring.py added.
 - Commit 7166d36: original draft of this file. That stamp is not a current
   verification.
 - 4 October 2026: library pin, User-Agent, rate-limit header names, classic

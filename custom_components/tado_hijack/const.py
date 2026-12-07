@@ -53,6 +53,8 @@ CONF_FEATURE_DEW_POINT: Final = "feature_dew_point"
 CONF_FEATURE_FLOW_TEMP: Final = "feature_flow_temperature_optimization"
 CONF_FEATURE_ZONE_CIRCUIT: Final = "feature_zone_circuit"
 CONF_FEATURE_MOLD_DETECTION: Final = "feature_mold_detection"
+CONF_FEATURE_BRIDGE_FLOW_TEMP: Final = "feature_bridge_flow_temp"
+CONF_BRIDGE_AUTH_KEY: Final = "bridge_auth_key"
 CONF_OUTDOOR_WEATHER_ENTITY: Final = "outdoor_weather_entity"
 CONF_OUTDOOR_TEMP_ENTITY: Final = "outdoor_sensor_temp"
 CONF_OUTDOOR_HUMIDITY_ENTITY: Final = "outdoor_sensor_humidity"
@@ -209,6 +211,10 @@ DEFAULT_FEATURE_DEW_POINT: Final = True
 DEFAULT_FEATURE_FLOW_TEMP: Final = False
 DEFAULT_FEATURE_ZONE_CIRCUIT: Final = False
 DEFAULT_FEATURE_MOLD_DETECTION: Final = True
+DEFAULT_FEATURE_BRIDGE_FLOW_TEMP: Final = False
+# Floor for the authKey bridge poll. The call is outside the OAuth quota,
+# but a misconfigured key must not turn into a tight retry loop.
+BRIDGE_WIRING_MIN_POLL_S: Final = 300
 DEFAULT_VENTILATION_AH_THRESHOLD: Final = 1.0  # g/m³
 
 # Quota Safety Reserve Limits
@@ -466,6 +472,7 @@ SERIAL_REDACT_MARK: Final = "..."
 DIAGNOSTICS_REDACTED_PLACEHOLDER: Final = "**REDACTED**"
 DIAGNOSTICS_TO_REDACT_CONFIG_KEYS: Final = {
     CONF_REFRESH_TOKEN,
+    CONF_BRIDGE_AUTH_KEY,
     "user_code",
     "home_id",
 }

@@ -25,6 +25,9 @@ from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
     TimeSelector,
 )
 from homeassistant.util import slugify
@@ -34,11 +37,13 @@ from yarl import URL
 from .const import (
     CONF_API_PROXY_URL,
     CONF_AUTO_API_QUOTA_PERCENT,
+    CONF_BRIDGE_AUTH_KEY,
     CONF_CALL_JITTER_ENABLED,
     CONF_CAPABILITIES_REFRESH_INTERVAL,
     CONF_CLOUD_OPEN_WINDOW_TIMEOUT_MIN,
     CONF_DEBOUNCE_TIME,
     CONF_DISABLE_POLLING_WHEN_THROTTLED,
+    CONF_FEATURE_BRIDGE_FLOW_TEMP,
     CONF_FEATURE_DEW_POINT,
     CONF_FEATURE_FLOW_TEMP,
     CONF_FEATURE_MOLD_DETECTION,
@@ -83,6 +88,7 @@ from .const import (
     DEFAULT_CAPABILITIES_REFRESH_INTERVAL,
     DEFAULT_CLOUD_OPEN_WINDOW_TIMEOUT_MIN,
     DEFAULT_DEBOUNCE_TIME,
+    DEFAULT_FEATURE_BRIDGE_FLOW_TEMP,
     DEFAULT_FEATURE_DEW_POINT,
     DEFAULT_FEATURE_FLOW_TEMP,
     DEFAULT_FEATURE_MOLD_DETECTION,
@@ -272,6 +278,7 @@ class TadoHijackCommonFlow:
             "advanced": [
                 CONF_API_PROXY_URL,
                 CONF_PROXY_TOKEN,
+                CONF_BRIDGE_AUTH_KEY,
                 CONF_CALL_JITTER_ENABLED,
                 CONF_JITTER_PERCENT,
                 CONF_DEBOUNCE_TIME,
@@ -671,6 +678,13 @@ class TadoHijackCommonFlow:
                                 ),
                             ): BooleanSelector(),
                             vol.Optional(
+                                CONF_FEATURE_BRIDGE_FLOW_TEMP,
+                                default=self._get_current_data(
+                                    CONF_FEATURE_BRIDGE_FLOW_TEMP,
+                                    DEFAULT_FEATURE_BRIDGE_FLOW_TEMP,
+                                ),
+                            ): BooleanSelector(),
+                            vol.Optional(
                                 CONF_OUTDOOR_WEATHER_ENTITY,
                                 description={
                                     "suggested_value": self._get_current_data(
@@ -743,6 +757,16 @@ class TadoHijackCommonFlow:
                                 },
                             ): vol.Any(None, str),
                             vol.Optional(
+                                CONF_BRIDGE_AUTH_KEY,
+                                description={
+                                    "suggested_value": self._get_current_data(
+                                        CONF_BRIDGE_AUTH_KEY, ""
+                                    )
+                                },
+                            ): TextSelector(
+                                TextSelectorConfig(type=TextSelectorType.PASSWORD),
+                            ),
+                            vol.Optional(
                                 CONF_CALL_JITTER_ENABLED,
                                 default=self._get_current_data(
                                     CONF_CALL_JITTER_ENABLED, False
@@ -806,6 +830,12 @@ class TadoHijackCommonFlow:
         proxy_token = processed_input.get(CONF_PROXY_TOKEN, "")
         if not proxy_token or not str(proxy_token).strip():
             processed_input[CONF_PROXY_TOKEN] = None
+
+        auth_key = processed_input.get(CONF_BRIDGE_AUTH_KEY, "")
+        if not auth_key or not str(auth_key).strip():
+            processed_input[CONF_BRIDGE_AUTH_KEY] = None
+        else:
+            processed_input[CONF_BRIDGE_AUTH_KEY] = str(auth_key).strip()
 
         self._data.update(processed_input)
         return await self._async_finish_flow()
@@ -935,6 +965,10 @@ class TadoHijackConfigFlow(
         api_proxy_token = self._data.get(CONF_PROXY_TOKEN)
         if not api_proxy_token:
             self._data[CONF_PROXY_TOKEN] = None
+
+        bridge_auth_key = self._data.get(CONF_BRIDGE_AUTH_KEY)
+        if bridge_auth_key is not None and not str(bridge_auth_key).strip():
+            self._data[CONF_BRIDGE_AUTH_KEY] = None
 
         if api_proxy_url and not self.refresh_token:
             _LOGGER.info("Proxy detected, skipping Tado Cloud Auth")
@@ -1170,6 +1204,12 @@ class TadoHijackOptionsFlowHandler(TadoHijackCommonFlow, config_entries.OptionsF
             or not str(new_data.get(CONF_PROXY_TOKEN, "")).strip()
         ):
             new_data[CONF_PROXY_TOKEN] = None
+
+        if (
+            not new_data.get(CONF_BRIDGE_AUTH_KEY)
+            or not str(new_data.get(CONF_BRIDGE_AUTH_KEY, "")).strip()
+        ):
+            new_data[CONF_BRIDGE_AUTH_KEY] = None
 
         self.hass.config_entries.async_update_entry(
             self.config_entry,

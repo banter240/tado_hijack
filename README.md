@@ -626,7 +626,7 @@ Global controls for the home. Classic links them to the Internet Bridge. Tado X 
 | `button.tado_{home}_boost_all_zones` | Button | cloud | One bulk call. Classic overlay at 25°C. Tado X is `quickActions/boost` with no temperature in the body. |
 | `button.tado_{home}_full_manual_poll` | Button | cloud | **Expensive:** Forced sync of metadata, states, offsets, away temps, active timetable types (classic), and weekly plans (1 GET per compatible zone for each of those; no bulk timetable/plan endpoint). |
 | `sensor.tado_{home}_api_limit` | Sensor | cloud | Limit from the last `RateLimit-Policy` header. `0` until a header arrives. |
-| `sensor.tado_{home}_boiler_flow_temperature` | Sensor | cloud | Boiler flow temperature (°C) rescued from the zone poll. Created when any zone reports a flow temperature. |
+| `sensor.tado_{home}_boiler_flow_temperature` | Sensor | cloud | Boiler flow temperature (°C) rescued from the zone poll. Created when any zone reports a flow temperature. With the bridge flow temperature option on, the authKey wiring state acts as a fallback (e.g. Bosch EMS boilers the cloud never reports). |
 | `sensor.tado_{home}_current_flow_temperature` | Sensor | cloud | **Tado X OpenTherm:** Auto-adapted flow temperature. Only exists while Flow Temperature Optimization is on; `unknown` while adaptation is off. |
 | `sensor.tado_{home}_api_remaining` | Sensor | cloud | **API Gold:** Your remaining daily call budget. |
 | `sensor.tado_{home}_api_status` | Sensor | cloud | Real-time health (`connected`, `throttled`, `rate_limited`). |

@@ -25,14 +25,14 @@ except Exception:
 _URL_PARAM_PATTERNS = [
     re.compile(
         r"(?:user_code|access_token|refresh_token|id_token|proxy_token|client_secret|"
-        r"device_code|password|username|email|authorization)=[^& ]+",
+        r"device_code|password|username|email|authorization|authKey)=[^& ]+",
         re.IGNORECASE,
     ),
 ]
 
 _JSON_SECRET_KEYS = (
     "user_code|password|access_token|refresh_token|id_token|proxy_token|"
-    "client_secret|device_code|authorization|username|email|shortSerialNo"
+    "client_secret|device_code|authorization|username|email|shortSerialNo|authKey"
 )
 
 # A digit keeps ordinary words out of the match.

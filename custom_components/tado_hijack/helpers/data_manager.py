@@ -17,10 +17,14 @@ if TYPE_CHECKING:
     # Import specific mappers for type checking/special handling
 
 from ..const import (
+    BRIDGE_WIRING_MIN_POLL_S,
     CAPABILITY_INSIDE_TEMP,
     CIRCUIT_UNASSIGNED,
+    CONF_BRIDGE_AUTH_KEY,
     CONF_CAPABILITIES_REFRESH_INTERVAL,
+    CONF_FEATURE_BRIDGE_FLOW_TEMP,
     CONF_FEATURE_ZONE_CIRCUIT,
+    DEFAULT_FEATURE_BRIDGE_FLOW_TEMP,
     DEFAULT_FEATURE_ZONE_CIRCUIT,
     DEFAULT_PRESENCE_POLL_INTERVAL,
     GEN_CLASSIC,
@@ -29,8 +33,14 @@ from ..const import (
     SLOW_POLL_CYCLE_S,
     ZONE_TYPE_HEATING,
 )
+from ..exceptions import TadoCommunicationError, TadoCredentialError
+from ..lib.bridge_wiring_api import (
+    KNOWN_THERM_INTERFACE_TYPES,
+    BridgeWiringState,
+    TadoBridgeWiringApi,
+)
 from ..models import CommandType, TadoData
-from .logging_utils import get_redacted_logger
+from .logging_utils import get_redacted_logger, partial_serial, warn_unknown_enum
 from .model_aliases import with_api_aliases
 from .zone_utils import get_zone_type
 
@@ -131,6 +141,16 @@ class TadoDataManager:
         self._slow_poll_seconds = slow_poll_seconds
         self._offset_poll_seconds = offset_poll_seconds
         self._presence_poll_seconds = presence_poll_seconds
+
+        # Bridge wiring state (authKey source, opt-in, Classic only).
+        # None until devices are known; False after a credential rejection or
+        # when the home has no IB bridge. Kept even on transient errors: the
+        # last wiring state survives a failed fetch like the flow-temp cache.
+        self.wiring_client: TadoBridgeWiringApi | None = None
+        self.wiring_state: BridgeWiringState | None = None
+        self._wiring_last_poll: float = 0.0
+        self._wiring_init = False
+        self._wiring_disabled = False
 
         self.zones_meta: dict[int, Any] = {}
         self.devices_meta: dict[str, Any] = {}
@@ -246,6 +266,32 @@ class TadoDataManager:
 
         if not self._metadata_init or self._should_run_task(elapsed, interval):
             plan.append(PollTask(1, self._fetch_metadata))
+        self._add_bridge_wiring_track_to_plan(plan, now)
+
+    def _add_bridge_wiring_track_to_plan(
+        self, plan: list[PollTask], now: float
+    ) -> None:
+        """Add the authKey wiring-state poll (Classic, opt-in, zero quota cost)."""
+        if self.coordinator.generation == GEN_X or self._wiring_disabled:
+            return
+        if not self._wiring_feature_enabled():
+            return
+        # The bridge serial comes from the device metadata; nothing to poll
+        # before the first slow track ran.
+        if not self._wiring_init:
+            return
+        if self._should_run_task(
+            now - self._wiring_last_poll, float(BRIDGE_WIRING_MIN_POLL_S)
+        ):
+            plan.append(PollTask(0, self._fetch_bridge_wiring))
+
+    def _wiring_feature_enabled(self) -> bool:
+        """Return whether the opt-in bridge flow-temp feature is on."""
+        data = self.coordinator.config_entry.data
+        return bool(
+            data.get(CONF_FEATURE_BRIDGE_FLOW_TEMP, DEFAULT_FEATURE_BRIDGE_FLOW_TEMP)
+            and data.get(CONF_BRIDGE_AUTH_KEY)
+        )
 
     def _add_early_start_track_to_plan(self, plan: list[PollTask]) -> None:
         """GET early start only for zones whose switch state is unknown."""
@@ -441,6 +487,18 @@ class TadoDataManager:
         )
         return total, breakdown
 
+    def _stamp_attr_after(self, coro: Any) -> str | None:
+        """Return the poll-stamp attribute to refresh once this task ran."""
+        stamps: dict[Any, str] = {
+            self._fetch_early_start: "_last_early_start_poll",
+            self._fetch_away_config: "_last_away_poll",
+            self._fetch_offsets: "_last_offset_poll",
+            self._fetch_timetables: "_last_timetable_poll",
+            self._fetch_zone_plans: "_last_schedule_poll",
+            self._refresh_capabilities: "_last_capabilities_poll",
+        }
+        return stamps.get(coro)
+
     async def fetch_full_update(self) -> TadoData | UnifiedTadoData:
         """Execute a data fetch based on the built plan."""
         now = time.monotonic()
@@ -451,30 +509,20 @@ class TadoDataManager:
         zone_states = getattr(self.coordinator.data, "zone_states", {})
 
         for task in plan:
-            if task.coroutine == self._fetch_zones:
-                zone_states = await task.coroutine(now)
-            elif task.coroutine == self._fetch_presence:
-                home_state = await task.coroutine(now)
-            elif task.coroutine == self._fetch_metadata:
-                await task.coroutine(now)
-            elif task.coroutine == self._fetch_early_start:
-                await task.coroutine()
-                self._last_early_start_poll = now
-            elif task.coroutine == self._fetch_away_config:
-                await task.coroutine()
-                self._last_away_poll = now
-            elif task.coroutine == self._fetch_offsets:
-                await task.coroutine()
-                self._last_offset_poll = now
-            elif task.coroutine == self._fetch_timetables:
-                await task.coroutine()
-                self._last_timetable_poll = now
-            elif task.coroutine == self._fetch_zone_plans:
-                await task.coroutine()
-                self._last_schedule_poll = now
-            elif task.coroutine == self._refresh_capabilities:
-                await task.coroutine()
-                self._last_capabilities_poll = now
+            coro = task.coroutine
+            if coro == self._fetch_zones:
+                zone_states = await coro(now)
+            elif coro == self._fetch_presence:
+                home_state = await coro(now)
+            else:
+                # _fetch_metadata takes the timestamp, the rest take none;
+                # every task stores its own bookkeeping.
+                if coro == self._fetch_metadata:
+                    await coro(now)
+                else:
+                    await coro()
+                if (stamp := self._stamp_attr_after(coro)) is not None:
+                    setattr(self, stamp, now)
 
         await self._load_zone_circuits_once()
 
@@ -491,6 +539,7 @@ class TadoDataManager:
                 capabilities=self.capabilities_cache,
                 offsets=self.offsets_cache,
                 away_config=self.away_cache,
+                boiler_wiring=self.wiring_state,
             )
         from .models_unified import UnifiedTadoData
 
@@ -614,7 +663,75 @@ class TadoDataManager:
             self.devices_meta, self.coordinator.generation
         )
 
+        self._init_bridge_wiring_client()
         self._last_slow_poll = now
+
+    def _init_bridge_wiring_client(self) -> None:
+        """Bind the wiring-state client to this home's Internet Bridge.
+
+        Runs after metadata made the bridge serial known. Idempotent: a
+        reload with a changed authKey rebuilds the client, a rejected
+        credential latches the whole track off until the key changes.
+        """
+        if not self._wiring_feature_enabled():
+            self._wiring_init = False
+            return
+
+        from ..const import INTERNET_BRIDGE_DEVICE_TYPES
+
+        bridges = [
+            b
+            for b in self.coordinator.bridges
+            if getattr(b, "device_type", "") in INTERNET_BRIDGE_DEVICE_TYPES
+        ]
+        if not bridges:
+            _LOGGER.debug("Bridge wiring state: no Internet Bridge in device metadata")
+            self._wiring_disabled = True
+            return
+
+        data = self.coordinator.config_entry.data
+        auth_key = str(data.get(CONF_BRIDGE_AUTH_KEY) or "")
+        serial = str(bridges[0].serial_no)
+        if self.wiring_client is None or not self.wiring_client.matches(
+            serial, auth_key
+        ):
+            from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+            self.wiring_client = TadoBridgeWiringApi(
+                async_get_clientsession(self.coordinator.hass), serial, auth_key
+            )
+            self._wiring_disabled = False
+            _LOGGER.debug(
+                "Bridge wiring state: client ready for bridge %s",
+                partial_serial(serial),
+            )
+        self._wiring_init = True
+
+    async def _fetch_bridge_wiring(self) -> None:
+        """Fetch the wiring state and keep the last value on transient errors."""
+        if self.wiring_client is None:
+            return
+        try:
+            state = await self.wiring_client.async_get_wiring_state()
+            self.wiring_state = state
+            if (interface := state.therm_interface_type) is not None:
+                warn_unknown_enum(
+                    _LOGGER,
+                    "thermInterfaceType",
+                    interface,
+                    KNOWN_THERM_INTERFACE_TYPES,
+                )
+        except TadoCredentialError as err:
+            # Wrong or stale authKey/serial: retrying cannot succeed. Latch
+            # off with a visible warning; the user must fix the key.
+            if not self._wiring_disabled:
+                _LOGGER.warning("%s; disabling the bridge wiring poll", err)
+            self._wiring_disabled = True
+            return
+        except TadoCommunicationError as err:
+            _LOGGER.debug("Bridge wiring state unavailable (transient): %s", err)
+        finally:
+            self._wiring_last_poll = time.monotonic()
 
     def _real_heating_zone_ids(self) -> list[int]:
         """Classic heating zones, without the dummy rooms."""
