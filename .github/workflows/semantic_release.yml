@@ -52,6 +52,9 @@ jobs:
       - name: "Install semantic-release and required plugins"
         run: npm ci
 
+      - name: "Verify release bookkeeping (tags + git notes)"
+        run: python3 scripts/check_release_bookkeeping.py
+
       - name: "Execute Semantic Release"
         id: semantic
         run: npx semantic-release
