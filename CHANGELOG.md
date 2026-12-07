@@ -1,3 +1,41 @@
+## [5.15.0-dev.2](https://github.com/banter240/tado_hijack/compare/v5.15.0-dev.1...v5.15.0-dev.2) (2026-12-07)
+
+### ✨ New Features
+
+* feat(sensors): read boiler flow temperature from the Internet Bridge
+
+  Classic homes normally report the measured boiler flow temperature in
+  activityDataPoints.boilerFlowTemperature of the regular zone-states
+  poll, but boilers on proprietary buses (Bosch EMS, eBUS) never deliver
+  that field. Those homes sit without a flow reading even though the
+  Tado app shows one.
+
+  The app reads the value from the bridge-scoped API surface instead:
+  GET /api/v2/homeByBridge/{serial}/boilerWiringInstallationState,
+  authenticated with the authKey printed on the Internet Bridge rather
+  than the OAuth token, so the call sits outside the cloud quota. New
+  lib/bridge_wiring_api.py wraps it in the TadoXApi style: plain GET,
+  10 s timeout, defensive parse into a frozen BridgeWiringState, with
+  credential rejections (401/403/404) mapped to TadoCredentialError and
+  everything transient to TadoCommunicationError.
+
+  Opt-in via feature_bridge_flow_temp (default off) plus bridge_auth_key
+  in the options flow; the serial resolves from regular device metadata
+  and is never typed. The poll rides the classic slow track with a five
+  minute floor and zero quota cost, latches off after one credential
+  warning, and keeps the last state on transient errors - the same
+  semantics as the Tado X flow-temp fetch. Classic only; Tado X never
+  schedules it.
+
+  _find_boiler_flow_temp falls back to the wiring state (zone poll wins
+  when present) and two diagnostics arrive with the first state:
+  boiler_therm_interface (OPENTHERM/UBA_BUS, unknown values warn once)
+  and boiler_wiring_connected. The authKey is redacted at every layer -
+  URL and JSON log patterns, hard-redact keys, the HA config redaction
+  list - and a poison regression test walks the full diagnostics
+  pipeline in both casings. Translations en/de/cs; README, FEATURES,
+  TADO_API updated.
+
 ## [5.15.0-dev.1](https://github.com/banter240/tado_hijack/compare/v5.14.1-dev.2...v5.15.0-dev.1) (2026-12-06)
 
 ### ✨ New Features
