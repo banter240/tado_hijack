@@ -1027,6 +1027,10 @@
           "name": "Target temperature",
           "description": "Optional target temperature from 5 to 30°C."
         },
+        "boost": {
+          "name": "Native boost (Tado X, live-test)",
+          "description": "Tado X heating only, experimental: send the overlay as a native single-room boost (isBoost). Unverified against the live API. Without a temperature it heats to 30°C. Ignored on other generations and zone types."
+        },
         "refresh_after": {
           "name": "Refresh after completion",
           "description": "Refresh after permanent changes, schedule resume, and Classic timer writes."

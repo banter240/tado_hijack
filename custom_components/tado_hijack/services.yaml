@@ -86,6 +86,9 @@ set_mode:
           max: 30
           step: 0.1
           unit_of_measurement: "°C"
+    boost:
+      selector:
+        boolean: {}
     refresh_after: &field_refresh_after
       required: true
       default: false

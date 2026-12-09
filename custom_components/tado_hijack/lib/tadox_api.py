@@ -202,13 +202,22 @@ class TadoXApi:
         power: str = "ON",
         termination_type: str = "MANUAL",
         duration_seconds: int | None = None,
+        *,
+        is_boost: bool = False,
     ) -> Any:
-        """Set manual temperature control."""
+        """Set manual temperature control.
+
+        `is_boost=True` asks the API for a native single-room boost overlay
+        (`isBoost: true`), Tado X heating only. UNVERIFIED against the live
+        API — see docs/TADO_API.md §4.2.
+        """
+        setting: dict[str, Any] = {
+            "power": power,
+            # Boost only makes sense with power ON; OFF always sends false.
+            "isBoost": is_boost and power == "ON",
+        }
         payload: dict[str, Any] = {
-            "setting": {
-                "power": power,
-                "isBoost": False,
-            },
+            "setting": setting,
             "termination": {"type": termination_type},
         }
         # Only add temperature if provided (OFF mode doesn't need temperature)

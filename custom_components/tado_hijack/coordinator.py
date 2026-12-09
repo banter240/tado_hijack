@@ -3046,7 +3046,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
             return overlay_mode, duration, None
         return None, None, await self.async_default_termination(zone_id)
 
-    async def async_set_zone_overlay(
+    async def async_set_zone_overlay(  # noqa: PLR0913 -- 11 args, HA-service surface
         self,
         zone_id: int,
         power: str = "ON",
@@ -3058,8 +3058,14 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
         optimistic_value: bool = True,
         refresh_after: bool = False,
         additional_setting_fields: dict[str, Any] | None = None,
+        *,
+        is_boost: bool = False,
     ) -> None:
-        """Set a manual overlay with timer/duration support."""
+        """Set a manual overlay with timer/duration support.
+
+        `is_boost` requests a native single-room boost overlay; the builder
+        only honours it for Tado X rooms.
+        """
         final_temp = self._resolve_zone_temperature(zone_id, temperature, power)
         await self.offline_fallback.async_take_manual(zone_id, power, final_temp)
 
@@ -3083,19 +3089,25 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
             supports_temp=self.supports_temperature(zone_id),
             additional_setting_fields=additional_setting_fields,
             termination=termination,
+            is_boost=is_boost,
         )
 
-        old_state = patch_zone_overlay(self.data.zone_states.get(str(zone_id)), data)
-
-        self.optimistic.apply_zone_state(
-            zone_id,
-            optimistic_value,
-            fields=ZoneOverlayFields(
-                power=power,
-                temperature=final_temp,
-                ac_mode=ac_mode,
-            ),
+        # Boost writes leave state to the next poll (see tadox/executor).
+        old_state: Any = (
+            None
+            if is_boost
+            else patch_zone_overlay(self.data.zone_states.get(str(zone_id)), data)
         )
+        if not is_boost:
+            self.optimistic.apply_zone_state(
+                zone_id,
+                optimistic_value,
+                fields=ZoneOverlayFields(
+                    power=power,
+                    temperature=final_temp,
+                    ac_mode=ac_mode,
+                ),
+            )
         self.async_update_listeners()
         self.offline_fallback.remember_manual(
             zone_id, power=power, temperature=final_temp
@@ -3120,6 +3132,25 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
 
         self._handle_overlay_side_effects(duration, overlay_mode, refresh_after)
 
+    def _paint_batched_overlays(
+        self,
+        zone_ids: list[int],
+        power: str,
+        temperature: float | None,
+        ac_mode: str | None,
+    ) -> None:
+        """Optimistically paint the queued overlay before the API write."""
+        for zone_id in zone_ids:
+            self.optimistic.apply_zone_state(
+                zone_id,
+                overlay=True,
+                fields=ZoneOverlayFields(
+                    power=power,
+                    temperature=temperature,
+                    ac_mode=ac_mode,
+                ),
+            )
+
     async def async_set_multiple_zone_overlays(
         self,
         zone_ids: list[int],
@@ -3131,6 +3162,8 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
         ac_mode: str | None = None,
         refresh_after: bool = False,
         additional_setting_fields: dict[str, Any] | None = None,
+        *,
+        is_boost: bool = False,
     ) -> None:
         """Set manual overlays for multiple zones in a single batched process."""
         if not zone_ids:
@@ -3148,6 +3181,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
                         ac_mode=ac_mode,
                         refresh_after=refresh_after,
                         additional_setting_fields=additional_setting_fields,
+                        is_boost=is_boost,
                     )
             return
 
@@ -3157,16 +3191,8 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
             overlay_mode or "default",
         )
 
-        for zone_id in zone_ids:
-            self.optimistic.apply_zone_state(
-                zone_id,
-                overlay=True,
-                fields=ZoneOverlayFields(
-                    power=power,
-                    temperature=temperature,
-                    ac_mode=ac_mode,
-                ),
-            )
+        if not is_boost:  # boost writes leave state to the next poll
+            self._paint_batched_overlays(zone_ids, power, temperature, ac_mode)
         self.async_update_listeners()
 
         for zone_id in zone_ids:
@@ -3195,10 +3221,14 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
                 supports_temp=self.supports_temperature(zone_id),
                 additional_setting_fields=zone_additional,
                 termination=termination,
+                is_boost=is_boost,
             )
 
-            old_state = patch_zone_overlay(
-                self.data.zone_states.get(str(zone_id)), data
+            # Boost writes leave state to the next poll (see tadox/executor).
+            old_state = (
+                None
+                if is_boost
+                else patch_zone_overlay(self.data.zone_states.get(str(zone_id)), data)
             )
             self.offline_fallback.remember_manual(
                 zone_id, power=power, temperature=zone_temp

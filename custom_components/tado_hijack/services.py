@@ -28,6 +28,8 @@ from .const import (
     SERVICE_SET_WATER_HEATER_MODE,
     SERVICE_TURN_OFF_ALL_ZONES,
     TADOX_VIRTUAL_HOT_WATER_ZONE_ID,
+    TEMP_MAX_HEATING_X,
+    ZONE_TYPE_HEATING,
     ZONE_TYPE_HOT_WATER,
 )
 from .helpers.logging_utils import get_redacted_logger, redact
@@ -74,6 +76,7 @@ def _parse_service_call_data(call: ServiceCall) -> dict[str, Any]:
         "operation_mode": operation_mode,
         "temperature": call.data.get("temperature"),
         "refresh_after": call.data.get("refresh_after", False),
+        "boost": bool(call.data.get("boost", False)),
     }
 
 
@@ -432,6 +435,7 @@ async def _execute_set_mode(
     temperature = params["temperature"]
     duration = params["duration"]
     overlay_mode = params["overlay"]
+    boost = bool(params.get("boost", False))
 
     _validate_service_params(operation_mode, temperature, duration, overlay_mode)
 
@@ -448,6 +452,39 @@ async def _execute_set_mode(
     if not overlay_mode and not duration:
         overlay_mode = OVERLAY_MANUAL
 
+    # `boost: true` requests a native single-room boost overlay (isBoost).
+    # Tado X heating rooms only; every other generation/type combination
+    # falls back to the plain overlay path.
+    if boost:
+        from .helpers.zone_utils import get_zone_type
+
+        if (
+            coordinator.generation != GEN_X
+            or power != POWER_ON
+            or any(
+                get_zone_type(coordinator.zones_meta.get(zone_id)) != ZONE_TYPE_HEATING
+                for zone_id in zone_ids
+            )
+        ):
+            _LOGGER.debug(
+                "set_mode: boost=true ignored (not a Tado X heating-ON "
+                "overlay request; home generation: %s, power: %s)",
+                coordinator.generation,
+                power,
+            )
+            boost = False
+        elif temperature is None:
+            # Native boost heats to the maximum: use the Tado X heating cap
+            # when the caller did not pick an explicit temperature.
+            temperature = TEMP_MAX_HEATING_X
+        else:
+            _LOGGER.info(
+                "set_mode: explicit temperature %s together with boost=true "
+                "sends a mixed overlay (isBoost=true with a custom setpoint); "
+                "the Tado app may render it oddly",
+                temperature,
+            )
+
     await coordinator.async_set_multiple_zone_overlays(
         zone_ids=zone_ids,
         power=power,
@@ -457,6 +494,7 @@ async def _execute_set_mode(
         overlay_type=overlay_type,
         ac_mode=ac_mode,
         refresh_after=refresh_after,
+        is_boost=boost,
     )
 
 

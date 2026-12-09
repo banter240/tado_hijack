@@ -101,6 +101,7 @@ def build_overlay_data(  # noqa: PLR0913
     additional_setting_fields: dict[str, Any] | None = None,
     *,
     termination: dict[str, Any] | None = None,
+    is_boost: bool = False,
 ) -> dict[str, Any]:
     """Build the overlay data dictionary for Tado API.
 
@@ -115,6 +116,8 @@ def build_overlay_data(  # noqa: PLR0913
         ac_mode: AC mode for AIR_CONDITIONING zones (optional)
         supports_temp: Whether zone supports temperature (for HOT_WATER OpenTherm detection)
         additional_setting_fields: Extra fields to merge into setting dict (for AC-specific properties)
+        is_boost: Request a native boost overlay. Only honoured for Tado X
+            rooms; classic (v3) overlay bodies never carry the isBoost key.
 
     """
     from .zone_utils import get_zone_type
@@ -143,6 +146,10 @@ def build_overlay_data(  # noqa: PLR0913
     setting: dict[str, Any] = {"type": overlay_type, "power": power}
     if ac_mode:
         setting["mode"] = ac_mode
+    if is_boost and getattr(zones_meta.get(zone_id), "room_id", None) is not None:
+        # Enforced X-only: the room_id discriminator matches the one
+        # get_capped_temperature uses; classic (v3) overlays never get the key.
+        setting["isBoost"] = True
 
     # Add temperature if supported and provided
     # Hot Water without OpenTherm does NOT support temperature in overlays

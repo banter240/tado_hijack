@@ -807,7 +807,7 @@ For advanced automation, use these services. All manual control services feature
 | `tado_hijack.turn_off_all_zones`    | Turn off all zones instantly.                                                                                                | **1 call** (bulk)    | **1 call** (bulk)    |
 | `tado_hijack.boost_all_zones`       | Classic: one overlay at 25°C. Tado X: one `quickActions/boost`, no temperature in the body.                                  | **1 call** (bulk)    | **1 call** (bulk)    |
 | `tado_hijack.resume_all_schedules`  | Restore Smart Schedule across all zones.                                                                                     | **1 call** (bulk)    | **1 call** (bulk)    |
-| `tado_hijack.set_mode`              | Set mode, temperature, and termination. Supports `hvac_mode` (auto, heat, off) and `overlay` (manual, next_block, presence). | **1 call** (one debounce window) | **1** `quickActions` when the batch is every heating zone on the same boost, off, or resume; otherwise **1** `manualControl` per room |
+| `tado_hijack.set_mode`              | Set mode, temperature, and termination. Supports `hvac_mode` (auto, heat, off) and `overlay` (manual, next_block, presence). Optional `boost: true` (Tado X heating only, live-test) sends the overlay as a native single-room boost. | **1 call** (one debounce window) | **1** `quickActions` when the batch is every heating zone on the same boost, off, or resume; otherwise **1** `manualControl` per room |
 | `tado_hijack.set_mode_all_zones`    | Targets all HEATING and/or AC zones at once using `hvac_mode`.                                                               | **1 call** (bulk overlay) | **1** if every room matches a quickAction; else **N** `manualControl` |
 | `tado_hijack.set_water_heater_mode` | Set `operation_mode` and temperature for hot water. Tado X `duration` and `next_block` are held locally, then return to the schedule, or to off when the programmer was forced off. | **1 call** (v3)      | **1**, plus a boost refresh every 50 min while a long ON hold is active |
 | `tado_hijack.add_meter_reading`     | Upload a meter reading (integer) to Tado Energy IQ. Optional `date` backfills a historic reading; defaults to today.         | **1 call**           | **1 call**           |
@@ -872,6 +872,23 @@ data:
   overlay: "manual"
   duration: 15
   refresh_after: false
+```
+
+<br>
+
+**Native Single-Room Boost (Tado X only, live-test):**
+
+`boost: true` asks the Tado X API to treat the manual overlay as a native boost (`isBoost: true`) so the room shows as **Boost** — not **Manual** — in the Tado app. Without `temperature` it heats to 30 °C; an explicit temperature is kept (a mixed overlay the app may render oddly). Experimental: the flag is unverified against the live API, and the write may be accepted but silently treated as a plain Manual overlay. Ignored on classic homes and non-heating zones.
+
+```yaml
+service: tado_hijack.set_mode
+data:
+  entity_id: climate.bathroom
+  hvac_mode: "heat"
+  overlay: "manual"
+  duration: 15
+  boost: true
+  refresh_after: true
 ```
 
 <br>

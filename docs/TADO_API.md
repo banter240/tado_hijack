@@ -457,6 +457,21 @@ falls back to MANUAL on rejection — manualControl silently ignores
 unsupported types. The quick-action boost sets `isBoost: true` server-side
 via `POST quickActions/boost`, not through this payload.
 
+Live-test extension (issue #218, behind the `tado_hijack.set_mode`
+`boost: true` service flag): `async_set_manual_control` accepts an
+optional keyword `is_boost`. When True, the ON-power setting sends
+`isBoost: true` instead of `isBoost: false` (and, with no explicit
+temperature, the room target becomes the X heating maximum, 30 °C); the
+OFF-power payload keeps `isBoost: false` — a boost is never signalled with
+power OFF. Whether the Hops API honours
+a **client-set** `isBoost: true` is UNVERIFIED: every recorded payload
+carries `isBoost: false` and manualControl is known to silently ignore
+unsupported input, so the room may simply appear as a plain Manual overlay
+(read side: expect `boostMode` to appear in `GET rooms` only if the server
+accepts the flag; PyTado passing an `m_boost` parameter suggests the
+schema supports it). Do not rely on this path until the maintainer has
+confirmed the behaviour live.
+
 #### async_resume_schedule(room_id: int) -> Any
 
 DELETE: rooms/{room_id}/manualControl

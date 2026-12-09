@@ -1027,6 +1027,10 @@
           "name": "Zieltemperatur",
           "description": "Optionale Zieltemperatur von 5 bis 30°C."
         },
+        "boost": {
+          "name": "Nativer Boost (Tado X, Live-Test)",
+          "description": "Nur Tado-X-Heizungsräume, experimentell: sendet das Overlay als nativen Einzelraum-Boost (isBoost). Gegen die Live-API unverifiziert. Ohne Temperatur wird auf 30 °C geheizt. Bei anderen Generationen und Zonentypen wird dies ignoriert."
+        },
         "refresh_after": {
           "name": "Status nach Abschluss aktualisieren",
           "description": "Aktualisiert den Status nach dauerhaften Änderungen, nach der Fortsetzung des Zeitplans und nach dem Setzen eines Timers bei Tado Classic."

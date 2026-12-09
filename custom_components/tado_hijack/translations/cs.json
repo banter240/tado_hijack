@@ -1027,6 +1027,10 @@
           "name": "Cílová teplota",
           "description": "Cílová teplota v °C. Pro režim vypnuto není potřeba."
         },
+        "boost": {
+          "name": "Nativní boost (Tado X, živý test)",
+          "description": "Pouze topné místnosti Tado X, experimentální: odešle překryv jako nativní boost jednoho pokoje (isBoost). Neověřeno proti živému API. Bez teploty topí na 30 °C. U jiných generací a typů zón je ignorováno."
+        },
         "refresh_after": {
           "name": "Aktualizovat po změně",
           "description": "Načte aktuální stav po trvalé změně, obnovení plánu nebo nastavení časovače u Tado Classic."

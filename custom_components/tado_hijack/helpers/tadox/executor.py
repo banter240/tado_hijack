@@ -248,6 +248,14 @@ class TadoXExecutor(TadoExecutorBase):
             return "resume_all"
         if any(data is None for data in real_zones.values()):
             return None
+        # Client-set boosts (issue #218) must go through per-room manualControl:
+        # quickActions/boost has its own termination semantics and would
+        # silently replace the requested TIMER/MANUAL termination.
+        if any(
+            isinstance(data, dict) and data.get("setting", {}).get("isBoost")
+            for data in real_zones.values()
+        ):
+            return None
         if all(
             self._covered_by_quick_action(data, "all_off")
             for data in real_zones.values()
@@ -337,6 +345,9 @@ class TadoXExecutor(TadoExecutorBase):
             else:
                 temp, power = resolve_overlay_power(data.get("setting"))
 
+                # Client-set isBoost (issue #218): only the set_mode boost flag sets this.
+                is_boost = bool((data.get("setting") or {}).get("isBoost"))
+
                 termination = data.get("termination", {})
                 termination_type = (
                     termination.get("typeSkillBasedApp")
@@ -351,6 +362,24 @@ class TadoXExecutor(TadoExecutorBase):
                     termination_type = "MANUAL"
                 duration_seconds = termination.get("durationInSeconds")
 
+                # A boost read-back should show boostMode; painting the zone
+                # as a plain manual overlay would flicker "Manual" -> "Boost"
+                # on the next poll, so the success paint is skipped entirely.
+                on_success = None
+                if not is_boost:
+
+                    def _on_success(
+                        zid: int = zone_id, pwr: str = power, t: float | None = temp
+                    ) -> None:
+                        self.coordinator.optimistic.apply_zone_state(
+                            zid,
+                            overlay=True,
+                            fields=ZoneOverlayFields(power=pwr, temperature=t),
+                            grace_period=2.0,
+                        )
+
+                    on_success = _on_success
+
                 await self._safe_execute(
                     f"overlay_{zone_id}",
                     self.bridge.async_set_manual_control(
@@ -359,18 +388,9 @@ class TadoXExecutor(TadoExecutorBase):
                         power=power,
                         termination_type=termination_type,
                         duration_seconds=duration_seconds,
+                        is_boost=is_boost,
                     ),
                     rollback_fn=self._create_zones_rollback([zone_id], rollback_zones),
-                    success_fn=lambda zid=zone_id, pwr=power, t=temp: (
-                        self.coordinator.optimistic.apply_zone_state(
-                            zid,
-                            overlay=True,
-                            fields=ZoneOverlayFields(
-                                power=pwr,
-                                temperature=t,
-                            ),
-                            grace_period=2.0,
-                        )
-                    ),
+                    success_fn=on_success,
                     context={"zone_id": zone_id, "temp": temp, "power": power},
                 )
