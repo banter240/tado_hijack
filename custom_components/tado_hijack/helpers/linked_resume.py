@@ -183,7 +183,11 @@ class LinkedResume:
         )
         self._show_schedule(zone_id, wait)
         self._arm(zone_id, delay, self._on_due)
-        _LOGGER.debug("Delaying cloud resume for zone %s by %s s", zone_id, delay)
+        _LOGGER.info(
+            "Delaying cloud resume for zone %s by %s s (linked climate setpoint upload)",
+            zone_id,
+            delay,
+        )
         return True
 
     def note_zone_poll(self, states: dict[str, Any]) -> None:
@@ -214,6 +218,13 @@ class LinkedResume:
                 ),
             )
             if action == "drop":
+                if not hold.sent:
+                    _LOGGER.warning(
+                        "Linked resume hold for zone %s expired before the "
+                        "resume was sent; the zone may stay on its overlay. "
+                        "Press resume again or lower linked_resume_delay_s.",
+                        zone_id,
+                    )
                 self.drop(zone_id)
             elif action == "resume":
                 self._finish(zone_id)

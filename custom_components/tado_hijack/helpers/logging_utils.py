@@ -175,16 +175,27 @@ class TadoRedactionFilter(logging.Filter):
 # Global state to track desired log level for newly created loggers
 _CURRENT_INTEGRATION_LOG_LEVEL: int = logging.INFO
 
+# Only the domain root pins its level; children inherit through stdlib
+# propagation so logger.set_level on the domain reaches every submodule.
+_DOMAIN_ROOT_LOGGER = "custom_components.tado_hijack"
+
 
 def get_redacted_logger(name: str) -> logging.Logger:
-    """Get a logger with version and redaction filters attached."""
+    """Get a logger with version and redaction filters attached.
+
+    The explicit per-logger level is reserved for the domain root; every
+    child inherits from it instead of pinning the level at import time.
+    A pinned child level survives logger.set_level, so sub-module debug
+    lines stayed invisible even after the user enabled debug for the
+    whole integration (issue #235: "nothing is logged, even at debug").
+    """
     logger = logging.getLogger(name)
     existing = {type(f) for f in logger.filters}
     if TadoVersionFilter not in existing:
         logger.addFilter(TadoVersionFilter())
     if TadoRedactionFilter not in existing:
         logger.addFilter(TadoRedactionFilter())
-    if name.startswith("custom_components.tado_hijack"):
+    if name == _DOMAIN_ROOT_LOGGER:
         logger.setLevel(_CURRENT_INTEGRATION_LOG_LEVEL)
     return logger
 
@@ -223,13 +234,17 @@ def set_redacted_log_level(level: str) -> None:
     log_level = getattr(logging, level.upper(), logging.INFO)
     _CURRENT_INTEGRATION_LOG_LEVEL = log_level
 
-    # Update root and all existing sub-loggers
-    logging.getLogger("custom_components.tado_hijack").setLevel(log_level)
+    # Update the domain roots; children inherit via stdlib propagation.
+    logging.getLogger(_DOMAIN_ROOT_LOGGER).setLevel(log_level)
     logging.getLogger("tadoasync").setLevel(log_level)
 
+    # Release any level pinned on children by an older version of
+    # get_redacted_logger so they follow the domain root again.
     for name in list(logging.root.manager.loggerDict):
-        if name.startswith(("custom_components.tado_hijack", "tadoasync")):
-            logging.getLogger(name).setLevel(log_level)
+        if name in (_DOMAIN_ROOT_LOGGER, "tadoasync"):
+            continue
+        if name.startswith(("custom_components.tado_hijack.", "tadoasync.")):
+            logging.getLogger(name).setLevel(logging.NOTSET)
 
     _LOGGER.info("Tado Hijack log level synchronized to: %s", level.upper())
     if log_level == logging.DEBUG:
