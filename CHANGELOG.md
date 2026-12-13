@@ -1,3 +1,60 @@
+## [5.15.0-dev.3](https://github.com/banter240/tado_hijack/compare/v5.15.0-dev.2...v5.15.0-dev.3) (2026-12-13)
+
+### ✨ New Features
+
+* feat(tadox): optional native single-zone boost write (untested, hardware-gated)
+
+  Opt-in behind the tado_hijack.set_mode service flag `boost: true`
+  (Tado X heating rooms only; ignored gracefully elsewhere):
+
+  - tadox_api: async_set_manual_control gains keyword-only `is_boost`;
+    ON-power normal path keeps `isBoost: false` byte-identical, boost
+    sends `isBoost: true`; OFF always sends `isBoost: false` (recorded
+    shape, never a boost with power OFF)
+  - overlay_builder/coordinator: thread `is_boost` into the merged
+    overlay setting (`isBoost`) so the Tado X executor can act on it;
+    the builder enforces the X-only room_id discriminator, so classic
+    (v3) overlay bodies never carry the key
+  - tadox executor: pass is_boost through to manualControl, skip the
+    optimistic manual-overlay paint for boost writes (avoids a
+    Manual->Boost flicker; read-back should show boostMode), and never
+    fold isBoost zones into house-wide quickActions/boost — the quick
+    action would silently replace the requested TIMER/MANUAL termination
+  - services: `boost` service field (boolean selector); defaults the
+    temperature to 30C (TEMP_MAX_HEATING_X) when unset, keeps an explicit
+    temperature as a mixed overlay with an info log; debug log when the
+    flag is set but not applicable
+  - translations (en/de/cs), README set_mode docs, TADO_API.md 4.2
+    (marks client-set isBoost as UNVERIFIED against the live API)
+  - tests: payload shapes incl. key order, executor passthrough,
+    quick-action exclusion, X-only builder gate, service gating
+
+### 🐛 Bug Fixes
+
+* fix(resume): make the linked-resume hold visible and loggable (#235)
+
+  Two compounding causes made the per-zone "resume schedule" button look
+  dead on a HomeKit-linked setup (nothing in the log, no API call):
+
+  1. Broken log inheritance. get_redacted_logger pinned INFO on every
+     child logger at import time, so logger.set_level on the integration
+     domain never reached helpers.* — debug lines were structurally
+     invisible. Only the domain root (and tadoasync) pins a level now;
+     set_redacted_log_level additionally releases levels pinned by the
+     previous code so upgraded installs recover inheritance.
+
+  2. Silent linked-resume holds. The deliberate 120 s delay (design,
+     #157) before the cloud resume was announced only at DEBUG, and a
+     hold that expired before the resume was ever sent dropped without
+     any trace — the zone stayed on its overlay indefinitely. The hold
+     announcement is now INFO, and an expired-without-send drop warns
+     with an actionable hint (press resume again / lower
+     linked_resume_delay_s). Hold semantics themselves are unchanged.
+
+  Six tests pin the visibility contract and the inheritance behaviour.
+
+  Refs #235
+
 ## [5.15.0-dev.2](https://github.com/banter240/tado_hijack/compare/v5.15.0-dev.1...v5.15.0-dev.2) (2026-12-07)
 
 ### ✨ New Features
