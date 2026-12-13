@@ -464,8 +464,17 @@ def _is_connected(state: Any) -> bool:
 
 
 def _get_mounting_state(c: Any, serial: str) -> str | None:
-    """mountingStateWithError from the device list, or None."""
-    return getattr(c.devices_meta.get(serial), "mounting_state_with_error", None)
+    """Mounting state from the device list, or None.
+
+    Classic parses mountingStateWithError, Tado X a plain mountingState
+    string (e.g. "CALIBRATED"); both arrive in the metadata snapshot.
+    """
+    device = c.devices_meta.get(serial)
+    if device is None:
+        return None
+    if c.generation == GEN_X:
+        return getattr(device, "mounting_state", None)
+    return getattr(device, "mounting_state_with_error", None)
 
 
 def create_bridge_binary_sensor(
@@ -1878,7 +1887,7 @@ ENTITY_DEFINITIONS: Final[list[TadoEntityDefinition]] = [
         icon="mdi:tune",
         entity_category=EntityCategory.DIAGNOSTIC,
         is_supported_fn=lambda c, serial: _get_mounting_state(c, serial) is not None,
-        supported_generations={GEN_CLASSIC},
+        supported_generations={GEN_CLASSIC, GEN_X},
     ),
     create_bridge_binary_sensor(
         key="cloud_connection",
