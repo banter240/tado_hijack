@@ -1,3 +1,51 @@
+## [5.15.0-dev.4](https://github.com/banter240/tado_hijack/compare/v5.15.0-dev.3...v5.15.0-dev.4) (2026-12-13)
+
+### ✨ New Features
+
+* feat(sensors): expose mountingState for Tado X devices (#236)
+
+  The mounting_state diagnostic sensor existed for classic only. Tado X
+  carries the same information in the roomsAndDevices metadata snapshot,
+  but TadoXDevice did not parse it, so an X valve that lost or redid its
+  calibration was invisible in Home Assistant (#236) — the reporter
+  watched a head self-recalibrate (full motor travel, wrench icon) with
+  normal battery, connection and Matter uptime throughout.
+
+  TadoXDevice gains mounting_state (alias "mountingState"), a plain
+  string on X (e.g. "CALIBRATED"), unlike classic's
+  mountingStateWithError {value, timestamp} object. _get_mounting_state
+  is now generation-aware — classic keeps reading
+  mounting_state_with_error, X reads mounting_state — and the sensor
+  registration opens to GEN_X. Zero extra API calls: the field rides the
+  existing metadata snapshot; the 24 h sync cadence stays, and the docs
+  now mention automating the existing metadata refresh button to catch
+  short recalibrations (one call per press).
+
+  Pydantic previously dropped the field silently, so older payloads
+  simply leave the entity unsupported; no migration needed. Dummy-device
+  duck typing yields None and stays unsupported as before.
+
+  Reporter-documented caveat: non-CALIBRATED sample values are not yet
+  captured by anyone — the reporter's head recalibrates unprompted and
+  he could not observe a non-CALIBRATED value in HA before this change.
+  The value is displayed raw either way; if the live API turns out to
+  send an object instead of a string, TadoXDevice parsing rejects it and
+  the entity reports unsupported rather than lying.
+
+### 📚 Documentation
+
+* docs(boost): tighten the isBoost comments and ignore the lumo workspace
+
+  Pure wording on comments introduced with the boost write (#218):
+  overlay_builder states the room_id discriminator rule in two lines
+  above the branch it explains, the executor drops the redundant
+  "issue #218" tag (the commit references it), services says what the
+  fallback does instead of restating the flag semantics. No code
+  change.
+
+  .gitignore learns the .lumo AI workspace directory, next to the
+  existing opencode.jsonc entry.
+
 ## [5.15.0-dev.3](https://github.com/banter240/tado_hijack/compare/v5.15.0-dev.2...v5.15.0-dev.3) (2026-12-13)
 
 ### ✨ New Features
