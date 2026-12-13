@@ -190,7 +190,7 @@ from .helpers.timetable import (
 )
 from .helpers.utils import apply_jitter
 from .helpers.window_controller import WindowController
-from .helpers.zone_utils import get_zone_type
+from .helpers.zone_utils import get_zone_type, open_window_timeout_seconds
 from .lib.patches import get_handler
 from .models import CommandType, RateLimit, TadoCommand, TadoData
 
@@ -506,17 +506,8 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
         self.api_manager.release_held()
 
     def get_open_window_timeout_seconds(self, zone_id: int) -> int:
-        """Resolve the open window timeout (optimistic > zone metadata).
-
-        Mirrors _get_owd_timeout in definitions.py; kept as a coordinator
-        method so the WindowController does not import definitions.
-        """
-        opt = self.optimistic.get_open_window(zone_id)
-        if opt is not None:
-            return int(opt)
-        zone = self.zones_meta.get(zone_id)
-        owd = getattr(zone, "open_window_detection", None)
-        return int(owd.timeout_in_seconds) if owd and owd.enabled else 0
+        """Resolve the open window timeout (optimistic > zone metadata)."""
+        return open_window_timeout_seconds(self, zone_id)
 
     def _save_reset_tracker(self) -> None:
         """Persist reset tracker state to storage."""

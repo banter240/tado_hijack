@@ -116,6 +116,18 @@ def zone_state(coordinator: TadoDataUpdateCoordinator, zone_id: int) -> Any:
     return states.get(str(zone_id)) if isinstance(states, dict) else None
 
 
+def open_window_timeout_seconds(
+    coordinator: TadoDataUpdateCoordinator, zone_id: int
+) -> int:
+    """Resolve the open window timeout (optimistic > zone metadata)."""
+    opt = coordinator.optimistic.get_open_window(zone_id)
+    if opt is not None:
+        return int(opt)
+    zone = coordinator.zones_meta.get(zone_id)
+    owd = getattr(zone, "open_window_detection", None)
+    return int(owd.timeout_in_seconds) if owd and owd.enabled else 0
+
+
 def cloud_reading_is_live(sample: Any, *, now: datetime | None = None) -> bool:
     """True when this cloud sample can still stand in for the room.
 
