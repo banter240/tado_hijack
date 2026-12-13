@@ -146,9 +146,9 @@ def build_overlay_data(  # noqa: PLR0913
     setting: dict[str, Any] = {"type": overlay_type, "power": power}
     if ac_mode:
         setting["mode"] = ac_mode
+    # room_id is the X-room discriminator (same as get_capped_temperature);
+    # classic zones resolve without it and never carry the key
     if is_boost and getattr(zones_meta.get(zone_id), "room_id", None) is not None:
-        # Enforced X-only: the room_id discriminator matches the one
-        # get_capped_temperature uses; classic (v3) overlays never get the key.
         setting["isBoost"] = True
 
     # Add temperature if supported and provided

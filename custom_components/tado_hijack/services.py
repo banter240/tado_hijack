@@ -452,9 +452,7 @@ async def _execute_set_mode(
     if not overlay_mode and not duration:
         overlay_mode = OVERLAY_MANUAL
 
-    # `boost: true` requests a native single-room boost overlay (isBoost).
-    # Tado X heating rooms only; every other generation/type combination
-    # falls back to the plain overlay path.
+    # boost only applies to Tado X heating rooms; silently plain elsewhere
     if boost:
         from .helpers.zone_utils import get_zone_type
 
@@ -474,8 +472,7 @@ async def _execute_set_mode(
             )
             boost = False
         elif temperature is None:
-            # Native boost heats to the maximum: use the Tado X heating cap
-            # when the caller did not pick an explicit temperature.
+            # native boost heats to the maximum, not a comfort default
             temperature = TEMP_MAX_HEATING_X
         else:
             _LOGGER.info(

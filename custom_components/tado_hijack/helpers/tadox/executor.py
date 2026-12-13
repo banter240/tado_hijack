@@ -345,7 +345,6 @@ class TadoXExecutor(TadoExecutorBase):
             else:
                 temp, power = resolve_overlay_power(data.get("setting"))
 
-                # Client-set isBoost (issue #218): only the set_mode boost flag sets this.
                 is_boost = bool((data.get("setting") or {}).get("isBoost"))
 
                 termination = data.get("termination", {})
