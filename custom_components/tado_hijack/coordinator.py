@@ -3046,6 +3046,45 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
             return overlay_mode, duration, None
         return None, None, await self.async_default_termination(zone_id)
 
+    def _queue_zone_overlay_command(
+        self,
+        zone_id: int,
+        *,
+        data: dict[str, Any],
+        power: str,
+        temperature: float | None,
+        duration: int | None,
+        is_boost: bool = False,
+    ) -> None:
+        """Rollback-safe, recovery-tracked queue of one SET_OVERLAY.
+
+        Shared by the single-zone and batch overlay paths. Boost writes pass
+        ``rollback_context=None`` — state is left to the next poll.
+        """
+        old_state = (
+            None
+            if is_boost
+            else patch_zone_overlay(self.data.zone_states.get(str(zone_id)), data)
+        )
+        self.offline_fallback.remember_manual(
+            zone_id, power=power, temperature=temperature
+        )
+        self.api_manager.queue_command(
+            f"zone_{zone_id}",
+            TadoCommand(
+                CommandType.SET_OVERLAY,
+                zone_id=zone_id,
+                data=data,
+                rollback_context=old_state,
+            ),
+        )
+        self.recovery_queue.capture_overlay(
+            zone_id,
+            power=power,
+            temperature=temperature,
+            expiry_s=float(duration * 60) if duration else None,
+        )
+
     async def async_set_zone_overlay(  # noqa: PLR0913 -- 11 args, HA-service surface
         self,
         zone_id: int,
@@ -3092,13 +3131,15 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
             is_boost=is_boost,
         )
 
-        # Boost writes leave state to the next poll (see tadox/executor).
-        old_state: Any = (
-            None
-            if is_boost
-            else patch_zone_overlay(self.data.zone_states.get(str(zone_id)), data)
+        self._queue_zone_overlay_command(
+            zone_id,
+            data=data,
+            power=power,
+            temperature=final_temp,
+            duration=duration,
+            is_boost=is_boost,
         )
-        if not is_boost:
+        if not is_boost:  # boost writes leave state to the next poll
             self.optimistic.apply_zone_state(
                 zone_id,
                 optimistic_value,
@@ -3109,26 +3150,6 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
                 ),
             )
         self.async_update_listeners()
-        self.offline_fallback.remember_manual(
-            zone_id, power=power, temperature=final_temp
-        )
-
-        self.api_manager.queue_command(
-            f"zone_{zone_id}",
-            TadoCommand(
-                CommandType.SET_OVERLAY,
-                zone_id=zone_id,
-                data=data,
-                rollback_context=old_state,
-            ),
-        )
-
-        self.recovery_queue.capture_overlay(
-            zone_id,
-            power=power,
-            temperature=final_temp,
-            expiry_s=float(duration * 60) if duration else None,
-        )
 
         self._handle_overlay_side_effects(duration, overlay_mode, refresh_after)
 
@@ -3224,31 +3245,13 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
                 is_boost=is_boost,
             )
 
-            # Boost writes leave state to the next poll (see tadox/executor).
-            old_state = (
-                None
-                if is_boost
-                else patch_zone_overlay(self.data.zone_states.get(str(zone_id)), data)
-            )
-            self.offline_fallback.remember_manual(
-                zone_id, power=power, temperature=zone_temp
-            )
-
-            self.api_manager.queue_command(
-                f"zone_{zone_id}",
-                TadoCommand(
-                    CommandType.SET_OVERLAY,
-                    zone_id=zone_id,
-                    data=data,
-                    rollback_context=old_state,
-                ),
-            )
-
-            self.recovery_queue.capture_overlay(
+            self._queue_zone_overlay_command(
                 zone_id,
+                data=data,
                 power=power,
                 temperature=zone_temp,
-                expiry_s=float(duration * 60) if duration else None,
+                duration=duration,
+                is_boost=is_boost,
             )
 
         self._handle_overlay_side_effects(duration, overlay_mode, refresh_after)
