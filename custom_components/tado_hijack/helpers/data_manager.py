@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import time
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
 
+from homeassistant.util import dt as dt_util
 from tadoasync import Tado, TadoConnectionError
 from tadoasync.models import Capabilities, TemperatureOffset
 
@@ -173,6 +175,9 @@ class TadoDataManager:
         self._last_presence_poll: float = 0
         self._last_zones_poll: float = 0
         self._zones_fetched_at: float = 0
+        self._zone_fetched_at: dict[str, float] = {}
+        self._zone_fetched_wall: dict[str, datetime] = {}
+        self._zone_mode_revision: dict[str, int] = {}
         self._last_capabilities_poll: float = 0
         self._offset_invalidated_at: float = 0
         self._capabilities_invalidated_at: float = 0
@@ -607,17 +612,38 @@ class TadoDataManager:
             else:
                 self.coordinator.data.zone_states[zone_id] = new_state
 
-    def zone_states_age(self) -> float | None:
+    def zone_states_age(self, zone_id: int | None = None) -> float | None:
         """Seconds since room states last arrived. None before the first."""
-        if self._zones_fetched_at <= 0:
+        fetched_at = (
+            self._zone_fetched_at.get(str(zone_id), 0)
+            if zone_id is not None
+            else self._zones_fetched_at
+        )
+        if fetched_at <= 0:
             return None
-        return time.monotonic() - self._zones_fetched_at
+        return time.monotonic() - fetched_at
+
+    def zone_mode_fetched_at(self, zone_id: int) -> datetime | None:
+        """Return the stable wall-clock time of the last trustworthy zone fetch."""
+        return self._zone_fetched_wall.get(str(zone_id))
+
+    def invalidate_zone_mode(self, zone_id: int) -> None:
+        """Discard mode confirmation until a later, unprotected cloud fetch."""
+        key = str(zone_id)
+        self._zone_mode_revision[key] = self._zone_mode_revision.get(key, 0) + 1
+        self._zone_fetched_at.pop(key, None)
+        self._zone_fetched_wall.pop(key, None)
+        self.coordinator.async_update_listeners()
 
     async def _fetch_zones(self, now: float) -> dict[str, Any]:
         """Fetch zone states (Unified)."""
         if not self.provider:
             return {}
 
+        started = time.monotonic()
+        started_wall = dt_util.utcnow()
+        revisions = dict(self._zone_mode_revision)
+        pending_before = self.coordinator.api_manager.pending_keys
         states = await self.provider.async_fetch_zones()
 
         # [DUMMY_HOOK]
@@ -628,6 +654,16 @@ class TadoDataManager:
         if states:
             # A Tado X fetch error returns no states and keeps the old ones.
             self._zones_fetched_at = now
+            pending_after = self.coordinator.api_manager.pending_keys
+            for zid in states:
+                key = str(zid)
+                if (
+                    f"zone_{key}" not in pending_before
+                    and f"zone_{key}" not in pending_after
+                    and revisions.get(key, 0) == self._zone_mode_revision.get(key, 0)
+                ):
+                    self._zone_fetched_at[key] = started
+                    self._zone_fetched_wall[key] = started_wall
         self._zones_init = True
         self._merge_zone_states(states)
         self.coordinator.note_zone_poll(states)

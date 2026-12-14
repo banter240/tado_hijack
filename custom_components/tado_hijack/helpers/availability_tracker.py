@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import Event, EventStateChangedData, callback
+from homeassistant.const import ATTR_TEMPERATURE, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import Event, EventStateChangedData, State, callback
 from homeassistant.helpers.entity_registry import (
     EVENT_ENTITY_REGISTRY_UPDATED,
     EventEntityRegistryUpdatedData,
@@ -15,7 +15,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 
 from .device_linker import get_climate_entity_id, invalidate_cache
 from .logging_utils import get_redacted_logger
-from .zone_utils import trv_serials
+from .zone_utils import trv_serials, zone_id_for_serial
 
 if TYPE_CHECKING:
     from ..coordinator import TadoDataUpdateCoordinator
@@ -23,6 +23,18 @@ if TYPE_CHECKING:
 _LOGGER = get_redacted_logger(__name__)
 
 _UNAVAILABLE = {STATE_UNAVAILABLE, STATE_UNKNOWN}
+
+
+def _control_state(state: State | None) -> tuple[object, ...] | None:
+    """Only mode and setpoint changes can invalidate a cloud override mode."""
+    if state is None or state.state in _UNAVAILABLE:
+        return None
+    return (
+        state.state,
+        state.attributes.get(ATTR_TEMPERATURE),
+        state.attributes.get("target_temp_low"),
+        state.attributes.get("target_temp_high"),
+    )
 
 
 class AvailabilityTracker:
@@ -39,8 +51,10 @@ class AvailabilityTracker:
         self._hass = coordinator.hass
         self._generation = coordinator.generation
         self._entity_by_serial: dict[str, str] = {}
+        self._zone_by_serial: dict[str, int] = {}
         self._serial_by_entity: dict[str, str] = {}
         self._available: dict[str, bool] = {}
+        self._initial_scan_complete = False
         self._on_available_callbacks: list[Callable[[str], None]] = []
         self._on_state_callbacks: list[Callable[[str], None]] = []
         self._on_map_callbacks: list[Callable[[], None]] = []
@@ -57,6 +71,8 @@ class AvailabilityTracker:
 
     def refresh(self, *, invalidate: bool = False) -> None:
         """Rebuild the serial map. Safe to call on later polls."""
+        if not self._coordinator.zones_meta:
+            return
         serials = trv_serials(self._coordinator.zones_meta)
         if invalidate or any(
             serial not in self._entity_by_serial for serial in serials
@@ -67,10 +83,28 @@ class AvailabilityTracker:
         for serial in serials:
             if entity_id := get_climate_entity_id(self._hass, serial, self._generation):
                 desired[serial] = entity_id
+        desired_zones = {
+            serial: zone_id
+            for serial in desired
+            if (zone_id := zone_id_for_serial(self._coordinator.zones_meta, serial))
+            is not None
+        }
 
-        if desired == self._entity_by_serial:
+        if desired == self._entity_by_serial and desired_zones == self._zone_by_serial:
+            if not self._initial_scan_complete:
+                self._initial_scan_complete = True
+                self._coordinator.async_update_listeners()
             return
 
+        changed_serials = {
+            serial
+            for serial in self._zone_by_serial.keys()
+            | desired_zones.keys()
+            | self._entity_by_serial.keys()
+            | desired.keys()
+            if self._entity_by_serial.get(serial) != desired.get(serial)
+            or self._zone_by_serial.get(serial) != desired_zones.get(serial)
+        }
         for serial in set(self._entity_by_serial) - set(desired):
             self._available.pop(serial, None)
 
@@ -81,6 +115,16 @@ class AvailabilityTracker:
 
         self._entity_by_serial = desired
         self._serial_by_entity = {eid: serial for serial, eid in desired.items()}
+        self._initial_scan_complete = True
+        changed_zones = {
+            zone_id
+            for serial in changed_serials
+            for zone_id in (self._zone_by_serial.get(serial), desired_zones.get(serial))
+            if zone_id is not None
+        }
+        self._zone_by_serial = desired_zones
+        for zone_id in changed_zones:
+            self._coordinator.data_manager.invalidate_zone_mode(zone_id)
         self._resubscribe()
         if desired:
             _LOGGER.info(
@@ -122,13 +166,17 @@ class AvailabilityTracker:
             return
 
         serial = self._serial_by_entity[entity_id]
+        old_state = event.data.get("old_state")
         new_state = event.data.get("new_state")
-        if not new_state:
-            return
+        if _control_state(old_state) != _control_state(new_state):
+            zone_id = zone_id_for_serial(self._coordinator.zones_meta, serial)
+            if zone_id is not None:
+                self._coordinator.data_manager.invalidate_zone_mode(zone_id)
 
-        self._notify_state(str(entity_id))
+        if new_state:
+            self._notify_state(str(entity_id))
 
-        is_available = new_state.state not in _UNAVAILABLE
+        is_available = new_state is not None and new_state.state not in _UNAVAILABLE
         was_available = self._available.get(serial, False)
         if is_available == was_available:
             return
@@ -159,6 +207,11 @@ class AvailabilityTracker:
         if serial not in self._entity_by_serial:
             return True
         return self._available.get(serial, False)
+
+    @property
+    def initial_scan_complete(self) -> bool:
+        """True after the local-device registry has been checked for known zones."""
+        return self._initial_scan_complete
 
     def get_available_serials(self) -> set[str]:
         """Return all serials whose local entities are currently available."""
@@ -228,5 +281,7 @@ class AvailabilityTracker:
         self._on_state_callbacks.clear()
         self._on_map_callbacks.clear()
         self._entity_by_serial.clear()
+        self._zone_by_serial.clear()
         self._serial_by_entity.clear()
         self._available.clear()
+        self._initial_scan_complete = False

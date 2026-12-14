@@ -178,6 +178,21 @@ Hijack matches the cloud serial (`VA…`) to that device. Matter matches `serial
 
 The entities live on the Hijack device, cloned from that HomeKit or Matter device — keep that integration. [Why both devices stay](#why-do-i-still-see-a-hijack-trv-and-a-homekitmatter-trv).
 
+Current temperature, target, humidity and heating state come from the linked
+local climate when available. The room's schedule/manual mode comes from the
+cloud: it is unknown while the room is disconnected, its cloud reading is too
+old, a command is pending, or a local control change has not yet been confirmed
+by a later matching cloud read. After startup or a local device mapping change,
+confirmation can wait until the next zone poll. HomeKit and Matter do not report
+whether the same target was set manually or by a schedule, so matching targets
+alone cannot prove which mode is active.
+
+The zone-mode sensor exposes `cloud_data_fetched_at`,
+`cloud_data_max_age_seconds`, and `cloud_data_connected` for dashboards. The
+last attribute indicates that the cloud mode is currently usable, including
+the connection, freshness, local-target and pending-command checks; it is not
+a standalone bridge connectivity indicator.
+
 <br>
 
 ---
@@ -992,6 +1007,26 @@ data:
 ---
 
 <br>
+
+### Set the default duration for device overrides
+
+On Tado Classic, call `tado_hijack.set_default_manual_duration` with one or more room entities to set the default duration for changes made through a physical device or HomeKit to **Manual**. Those overrides stay active until the schedule is resumed. This changes the default for all device-initiated changes in the selected rooms, not only Home Assistant commands.
+
+The action makes one cloud API write per room and caches the accepted value in memory. It does not read the value back, and changes made elsewhere may not be reflected in the cache until the integration restarts. Rooms are updated sequentially; if a later request fails, earlier changes remain in effect. This action is not supported on Tado X. The action does not itself provide offline scheduling or resume a schedule.
+
+For other Classic defaults, use `tado_hijack.set_device_override_default` with
+one or more zone `entity_id`s and `mode: manual`, `next_block`, or `timer`.
+For `timer`, also supply a positive integer `duration_seconds`. Each selected
+room is written separately; this is not a home-wide Tado default. The older
+`set_default_manual_duration` action remains available.
+
+Use `tado_hijack.get_device_override_default` with the same entity selection
+and a `response_variable` to read `zones` containing `config_entry_id`,
+`zone_id`, `mode`, and `source` (`cache` or `cloud`), plus `duration_seconds`
+for timers. The action uses the in-memory cache when available; set
+`refresh: true` to read from Tado, costing one request per room. A cached
+value may have been accepted by Tado without a readback and can become stale
+when settings are changed elsewhere.
 
 ## Known Constraints
 

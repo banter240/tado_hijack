@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.util import dt as dt_util
 
 from ..const import (
+    GEN_CLASSIC,
+    GEN_X,
     POWER_OFF,
     TEMP_TOLERANCE,
     ZONE_SAMPLE_MAX_AGE_S,
@@ -160,6 +162,64 @@ def zone_states_are_live(age_s: float | None, interval_s: float | None) -> bool:
     if interval_s:
         limit = min(limit, max(2 * interval_s, ZONE_STATES_STALE_FLOOR_S))
     return age_s <= limit
+
+
+def cloud_zone_data_is_live(
+    coordinator: TadoDataUpdateCoordinator, zone_id: int
+) -> bool:
+    """Trust a zone only after a recent fetch and a connected Classic zone link."""
+    interval = coordinator.update_interval
+    if not coordinator.last_update_success or not zone_states_are_live(
+        coordinator.zone_states_age(zone_id),
+        interval.total_seconds() if interval else None,
+    ):
+        return False
+    state = zone_state(coordinator, zone_id)
+    if state is None:
+        return False
+    if coordinator.generation == GEN_CLASSIC:
+        link = getattr(state, "link", None)
+        status = getattr(link, "state", None)
+        connected = str(getattr(status, "value", status)).upper() in {
+            "ONLINE",
+            "CONNECTED",
+        }
+    elif coordinator.generation == GEN_X:
+        status = getattr(state, "connection_state", None)
+        connected = str(getattr(status, "value", status)).upper() == "CONNECTED"
+    else:
+        return False
+    return connected and _cloud_matches_linked_climates(coordinator, zone_id, state)
+
+
+def _cloud_matches_linked_climates(
+    coordinator: TadoDataUpdateCoordinator, zone_id: int, state: Any
+) -> bool:
+    """Do not confirm an older cloud target while a local change is uploading."""
+    if getattr(coordinator, "full_cloud_mode", False):
+        return True
+    tracker = getattr(coordinator, "availability_tracker", None)
+    hass = getattr(coordinator, "hass", None)
+    if (
+        tracker is None
+        or not tracker.initial_scan_complete
+        or hass is None
+        or zone_id not in coordinator.zones_meta
+    ):
+        return False
+    # Imported here to avoid a module cycle: local_climate uses zone helpers.
+    from .local_climate import climate_power_temp, linked_climate_ids
+
+    cloud_setting = zone_setting_power_temp(state)
+    for entity_id in linked_climate_ids(coordinator, zone_id):
+        local_setting = climate_power_temp(hass.states.get(entity_id))
+        if (
+            local_setting is None
+            or cloud_setting is None
+            or not same_setpoint(*cloud_setting, *local_setting)
+        ):
+            return False
+    return True
 
 
 def trv_serials(zones_meta: Mapping[int, Any], zone_id: int | None = None) -> list[str]:

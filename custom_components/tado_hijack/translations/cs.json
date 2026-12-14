@@ -1160,6 +1160,48 @@
           "description": "Když je zapnuto, bloky platí i v režimu mimo domov."
         }
       }
+    },
+    "set_default_manual_duration": {
+      "name": "Ponechat změny zařízení do obnovení plánu",
+      "description": "Nastaví výchozí dobu ručních změn na zařízení a přes HomeKit na ruční ukončení. Vyžaduje cloudové API Tado Classic.",
+      "fields": {
+        "entity_id": {
+          "name": "Entity zón",
+          "description": "Zóny Tado ke změně. Vybrané místnosti se upravují postupně."
+        }
+      }
+    },
+    "set_device_override_default": {
+      "name": "Nastavit výchozí dobu změn zařízení",
+      "description": "Nastaví konec změn zařízení a HomeKit ve vybraných místnostech Tado Classic.",
+      "fields": {
+        "entity_id": {
+          "name": "Entity zón",
+          "description": "Místnosti ke změně."
+        },
+        "mode": {
+          "name": "Režim",
+          "description": "Vyberte manual, next_block nebo timer."
+        },
+        "duration_seconds": {
+          "name": "Doba v sekundách",
+          "description": "Povinné pro režim timer."
+        }
+      }
+    },
+    "get_device_override_default": {
+      "name": "Získat výchozí dobu změn zařízení",
+      "description": "Vrátí uložené nebo aktualizované nastavení místností Tado Classic.",
+      "fields": {
+        "entity_id": {
+          "name": "Entity zón",
+          "description": "Místnosti ke kontrole."
+        },
+        "refresh": {
+          "name": "Aktualizovat z cloudu",
+          "description": "Načíst aktuální hodnoty z Tado místo mezipaměti."
+        }
+      }
     }
   },
   "selector": {
