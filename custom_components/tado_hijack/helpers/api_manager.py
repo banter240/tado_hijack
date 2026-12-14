@@ -213,6 +213,7 @@ class TadoApiManager:
 
     def queue_command(self, key: str, command: TadoCommand) -> None:
         """Add command to debounce queue."""
+        self._invalidate_zone_mode(key)
         was_replaced = False
         if cancel_fn := self._pending_timers.pop(key, None):
             cancel_fn()
@@ -401,6 +402,17 @@ class TadoApiManager:
         for key, command in batch:
             if self._pending_commands.get(key) is command:
                 del self._pending_commands[key]
+                self._invalidate_zone_mode(key)
+
+    def _invalidate_zone_mode(self, key: str) -> None:
+        """Require a new cloud read after any queued zone mode command."""
+        prefix, separator, identifier = key.partition("_")
+        if prefix != "zone" or not separator or not identifier.isdecimal():
+            return
+        manager = getattr(self.coordinator, "data_manager", None)
+        invalidate = getattr(manager, "invalidate_zone_mode", None)
+        if callable(invalidate):
+            invalidate(int(identifier))
 
     async def _process_batch(self, batch: list[tuple[str, TadoCommand]]) -> None:
         """Merge and execute a batch of commands."""

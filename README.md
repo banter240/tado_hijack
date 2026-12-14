@@ -178,6 +178,21 @@ Hijack matches the cloud serial (`VA…`) to that device. Matter matches `serial
 
 The entities live on the Hijack device, cloned from that HomeKit or Matter device — keep that integration. [Why both devices stay](#why-do-i-still-see-a-hijack-trv-and-a-homekitmatter-trv).
 
+Current temperature, target, humidity and heating state come from the linked
+local climate when available. The room's schedule/manual mode comes from the
+cloud: it is unknown while the room is disconnected, its cloud reading is too
+old, a command is pending, or a local control change has not yet been confirmed
+by a later matching cloud read. After startup or a local device mapping change,
+confirmation can wait until the next zone poll. HomeKit and Matter do not report
+whether the same target was set manually or by a schedule, so matching targets
+alone cannot prove which mode is active.
+
+The zone-mode sensor exposes `cloud_data_fetched_at`,
+`cloud_data_max_age_seconds`, and `cloud_data_connected` for dashboards. The
+last attribute indicates that the cloud mode is currently usable, including
+the connection, freshness, local-target and pending-command checks; it is not
+a standalone bridge connectivity indicator.
+
 <br>
 
 ---

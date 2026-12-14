@@ -13,6 +13,8 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .const import (
     GEN_X,
     WINDOW_CONTACTS,
+    ZONE_SAMPLE_MAX_AGE_S,
+    ZONE_STATES_STALE_FLOOR_S,
     ZONE_TYPE_HOT_WATER,
 )
 from .definitions import home_mode_room_attributes
@@ -25,6 +27,7 @@ from .entity import (
 from .helpers.entity_setup import async_setup_generic_platform
 from .helpers.logging_utils import get_redacted_logger
 from .helpers.state_patcher import override_timing_attributes
+from .helpers.zone_utils import cloud_zone_data_is_live
 from .models import TadoEntityDefinition
 
 if TYPE_CHECKING:
@@ -134,6 +137,16 @@ class TadoGenericZoneSensor(TadoZoneEntity, TadoGenericEntityMixin, SensorEntity
         TadoGenericEntityMixin.__init__(self, definition)
 
     @property
+    def native_value(self) -> Any:
+        """Do not present a cached cloud mode as the current room mode."""
+        if self._definition["key"] == "zone_mode" and (
+            f"zone_{self._zone_id}" in self.coordinator.api_manager.pending_keys
+            or not cloud_zone_data_is_live(self.coordinator, self._zone_id)
+        ):
+            return None
+        return super().native_value
+
+    @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Expose linked window contacts or the active overlay timer."""
         attrs: dict[str, Any] = dict(super().extra_state_attributes or {})
@@ -141,10 +154,27 @@ class TadoGenericZoneSensor(TadoZoneEntity, TadoGenericEntityMixin, SensorEntity
             attrs["contacts"] = self.coordinator.window_controller.zone_window_contacts(
                 self._zone_id
             )
-        elif (
-            self._definition["key"] == "zone_mode"
-            and f"zone_{self._zone_id}" not in self.coordinator.api_manager.pending_keys
-        ):
+        elif self._definition["key"] == "zone_mode":
             zone = self.coordinator.data.zone_states.get(str(self._zone_id))
-            attrs |= override_timing_attributes(zone)
+            fetched = self.coordinator.data_manager.zone_mode_fetched_at(self._zone_id)
+            attrs["cloud_data_fetched_at"] = (
+                fetched.isoformat() if fetched is not None else None
+            )
+            pending = (
+                f"zone_{self._zone_id}" in self.coordinator.api_manager.pending_keys
+            )
+            attrs["cloud_data_connected"] = not pending and cloud_zone_data_is_live(
+                self.coordinator, self._zone_id
+            )
+            interval = self.coordinator.update_interval
+            attrs["cloud_data_max_age_seconds"] = (
+                min(
+                    ZONE_SAMPLE_MAX_AGE_S,
+                    max(2 * interval.total_seconds(), ZONE_STATES_STALE_FLOOR_S),
+                )
+                if interval
+                else ZONE_SAMPLE_MAX_AGE_S
+            )
+            if attrs["cloud_data_connected"]:
+                attrs |= override_timing_attributes(zone)
         return attrs
