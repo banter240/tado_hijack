@@ -131,9 +131,9 @@ from .logging_utils import get_redacted_logger, partial_serial
 from .parsers import parse_heating_power_pct, zone_setting_power_temp
 from .zone_utils import (
     cloud_climate_can_follow_schedule,
+    cloud_zone_data_is_live,
     zone_follows_cloud_schedule,
     zone_state,
-    zone_states_are_live,
 )
 
 if TYPE_CHECKING:
@@ -510,7 +510,7 @@ class TadoLocalProxyBase(TadoEntity):
     @property
     def available(self) -> bool:
         state = self._source()
-        return state is not None and state.state != STATE_UNAVAILABLE
+        return state is not None and state.state not in _SKIP
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -600,9 +600,11 @@ class TadoLocalClimateProxy(
         """True when Hijack, not the valve, says this zone is on its plan."""
         coordinator = self.tado_coordinator
         zone_id = self._host.zone_id
-        return cloud_climate_can_follow_schedule(
-            coordinator, zone_id
-        ) and zone_follows_cloud_schedule(coordinator, zone_id)
+        return (
+            cloud_zone_data_is_live(coordinator, zone_id)
+            and cloud_climate_can_follow_schedule(coordinator, zone_id)
+            and zone_follows_cloud_schedule(coordinator, zone_id)
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -646,11 +648,7 @@ class TadoLocalClimateProxy(
         raw = state.attributes.get(ATTR_HVAC_ACTION) if state else None
         known = state is not None and state.state not in _SKIP
         coordinator = self.tado_coordinator
-        interval = coordinator.update_interval
-        live = coordinator.last_update_success and zone_states_are_live(
-            coordinator.zone_states_age(),
-            interval.total_seconds() if interval else None,
-        )
+        live = cloud_zone_data_is_live(coordinator, self._host.zone_id)
         return proxy_hvac_action(
             raw,
             self.hvac_mode if known else None,

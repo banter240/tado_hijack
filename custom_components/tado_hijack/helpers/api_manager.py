@@ -42,6 +42,22 @@ _READ_COMMANDS = frozenset(
     }
 )
 
+# Commands that can replace a zone's overlay or plan-derived mode.
+# Everything else touching a zone (offset, child lock, early start,
+# identify...) changes device settings, not which mode the room reports;
+# invalidating on those would blank the zone_mode sensor for a poll
+# cycle with nothing to gain.
+_ZONE_MODE_COMMANDS = frozenset(
+    {
+        CommandType.SET_OVERLAY,
+        CommandType.RESUME_SCHEDULE,
+        CommandType.QUICK_ACTION,
+        CommandType.SET_OPEN_WINDOW,
+        CommandType.SET_SCHEDULE,
+        CommandType.SET_TIMETABLE,
+    }
+)
+
 
 def _merge_pending_flow_temp(existing: TadoCommand, incoming: TadoCommand) -> None:
     """Keep both flow-temp fields. Rollback stays the first server value per field."""
@@ -213,6 +229,7 @@ class TadoApiManager:
 
     def queue_command(self, key: str, command: TadoCommand) -> None:
         """Add command to debounce queue."""
+        self._invalidate_zone_mode(command)
         was_replaced = False
         if cancel_fn := self._pending_timers.pop(key, None):
             cancel_fn()
@@ -401,6 +418,30 @@ class TadoApiManager:
         for key, command in batch:
             if self._pending_commands.get(key) is command:
                 del self._pending_commands[key]
+                self._invalidate_zone_mode(command)
+
+    def _invalidate_zone_mode(self, command: TadoCommand) -> None:
+        """Require a fresh cloud read after a zone-mode command was involved.
+
+        Queuing and finishing both drop the zone's mode confirmation, so
+        a poll between the two (or during the upload) cannot confirm a
+        mode that the command is about to replace. The zone and the verdict
+        come from the command object itself, not from parsing the queue key.
+
+        Only commands that can replace the zone's overlay or plan-derived
+        mode qualify (see _ZONE_MODE_COMMANDS): an offset or child-lock
+        write changes device settings, not which mode the room reports,
+        and blanking zone_mode for a poll cycle would buy nothing.
+        """
+        if command.cmd_type not in _ZONE_MODE_COMMANDS:
+            return
+        zone_id = getattr(command, "zone_id", None)
+        if zone_id is None:
+            return
+        manager = getattr(self.coordinator, "data_manager", None)
+        invalidate = getattr(manager, "invalidate_zone_mode", None)
+        if callable(invalidate):
+            invalidate(int(zone_id))
 
     async def _process_batch(self, batch: list[tuple[str, TadoCommand]]) -> None:
         """Merge and execute a batch of commands."""

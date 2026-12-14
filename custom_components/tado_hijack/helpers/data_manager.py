@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import time
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
 
+from homeassistant.util import dt as dt_util
 from tadoasync import Tado, TadoConnectionError
 from tadoasync.models import Capabilities, TemperatureOffset
 
@@ -173,6 +175,14 @@ class TadoDataManager:
         self._last_presence_poll: float = 0
         self._last_zones_poll: float = 0
         self._zones_fetched_at: float = 0
+        # Per-zone freshness bookkeeping for the cloud room mode. A zone's
+        # entry means "the last uninterrupted, un-protected zone poll that
+        # confirmed this room's cloud mode"; monotonic for age math, wall
+        # clock for the zone_mode sensor attribute. The revision counter
+        # guards fetches racing local-control invalidations.
+        self._zone_fetched_at: dict[str, float] = {}
+        self._zone_fetched_wall: dict[str, datetime] = {}
+        self._zone_mode_revision: dict[str, int] = {}
         self._last_capabilities_poll: float = 0
         self._offset_invalidated_at: float = 0
         self._capabilities_invalidated_at: float = 0
@@ -607,17 +617,48 @@ class TadoDataManager:
             else:
                 self.coordinator.data.zone_states[zone_id] = new_state
 
-    def zone_states_age(self) -> float | None:
-        """Seconds since room states last arrived. None before the first."""
-        if self._zones_fetched_at <= 0:
-            return None
-        return time.monotonic() - self._zones_fetched_at
+    def zone_states_age(self, zone_id: int | None = None) -> float | None:
+        """Seconds since room states last arrived. None before the first.
+
+        With zone_id: age of the last fetch that may confirm this room's
+        cloud mode (None while unconfirmed), not the raw zones-poll age.
+        """
+        fetched_at = (
+            self._zone_fetched_at.get(str(zone_id), 0)
+            if zone_id is not None
+            else self._zones_fetched_at
+        )
+        return None if fetched_at <= 0 else time.monotonic() - fetched_at
+
+    def zone_mode_fetched_at(self, zone_id: int) -> datetime | None:
+        """Wall-clock time of the last fetch that may confirm the zone mode."""
+        return self._zone_fetched_wall.get(str(zone_id))
+
+    def invalidate_zone_mode(self, zone_id: int) -> None:
+        """Drop the zone-mode confirmation until the next clean zone poll.
+
+        Called whenever the cloud reading may no longer speak for the
+        room: a local control change, a queued command, a device remap
+        or a reconnect. The fetch racing this is handled by revision.
+        """
+        key = str(zone_id)
+        self._zone_mode_revision[key] = self._zone_mode_revision.get(key, 0) + 1
+        self._zone_fetched_at.pop(key, None)
+        self._zone_fetched_wall.pop(key, None)
+        self.coordinator.async_update_listeners()
 
     async def _fetch_zones(self, now: float) -> dict[str, Any]:
         """Fetch zone states (Unified)."""
         if not self.provider:
             return {}
 
+        # Snapshot the mode revisions and pending zone commands before the
+        # await: a fetch whose zone was invalidated or commanded mid-flight
+        # must not confirm that zone's mode (local change may be uploading).
+        started = time.monotonic()
+        started_wall = dt_util.utcnow()
+        revisions = dict(self._zone_mode_revision)
+        pending_before = self.coordinator.api_manager.pending_keys
         states = await self.provider.async_fetch_zones()
 
         # [DUMMY_HOOK]
@@ -628,6 +669,16 @@ class TadoDataManager:
         if states:
             # A Tado X fetch error returns no states and keeps the old ones.
             self._zones_fetched_at = now
+            pending_after = self.coordinator.api_manager.pending_keys
+            for zid in states:
+                key = str(zid)
+                if (
+                    f"zone_{key}" not in pending_before
+                    and f"zone_{key}" not in pending_after
+                    and revisions.get(key, 0) == self._zone_mode_revision.get(key, 0)
+                ):
+                    self._zone_fetched_at[key] = started
+                    self._zone_fetched_wall[key] = started_wall
         self._zones_init = True
         self._merge_zone_states(states)
         self.coordinator.note_zone_poll(states)

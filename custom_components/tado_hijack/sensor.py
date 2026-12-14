@@ -25,6 +25,7 @@ from .entity import (
 from .helpers.entity_setup import async_setup_generic_platform
 from .helpers.logging_utils import get_redacted_logger
 from .helpers.state_patcher import override_timing_attributes
+from .helpers.zone_utils import cloud_zone_data_is_live, zone_states_max_age_s
 from .models import TadoEntityDefinition
 
 if TYPE_CHECKING:
@@ -32,6 +33,12 @@ if TYPE_CHECKING:
     from .coordinator import TadoDataUpdateCoordinator
 
 _LOGGER = get_redacted_logger(__name__)
+
+
+def _interval_seconds(coordinator: TadoDataUpdateCoordinator) -> float | None:
+    """Poll interval in seconds, or None when not scheduled."""
+    interval = coordinator.update_interval
+    return interval.total_seconds() if interval else None
 
 
 async def async_setup_entry(
@@ -134,6 +141,21 @@ class TadoGenericZoneSensor(TadoZoneEntity, TadoGenericEntityMixin, SensorEntity
         TadoGenericEntityMixin.__init__(self, definition)
 
     @property
+    def native_value(self) -> Any:
+        """Do not present a cached cloud mode as the current room mode."""
+        if self._definition["key"] == "zone_mode" and not self._cloud_mode_usable:
+            return None
+        return super().native_value
+
+    @property
+    def _cloud_mode_usable(self) -> bool:
+        """The zone's cloud mode is trustworthy right now."""
+        return (
+            f"zone_{self._zone_id}" not in self.coordinator.api_manager.pending_keys
+            and cloud_zone_data_is_live(self.coordinator, self._zone_id)
+        )
+
+    @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Expose linked window contacts or the active overlay timer."""
         attrs: dict[str, Any] = dict(super().extra_state_attributes or {})
@@ -141,10 +163,16 @@ class TadoGenericZoneSensor(TadoZoneEntity, TadoGenericEntityMixin, SensorEntity
             attrs["contacts"] = self.coordinator.window_controller.zone_window_contacts(
                 self._zone_id
             )
-        elif (
-            self._definition["key"] == "zone_mode"
-            and f"zone_{self._zone_id}" not in self.coordinator.api_manager.pending_keys
-        ):
-            zone = self.coordinator.data.zone_states.get(str(self._zone_id))
-            attrs |= override_timing_attributes(zone)
+        elif self._definition["key"] == "zone_mode":
+            fetched = self.coordinator.data_manager.zone_mode_fetched_at(self._zone_id)
+            attrs["cloud_data_fetched_at"] = (
+                fetched.isoformat() if fetched is not None else None
+            )
+            attrs["cloud_data_connected"] = self._cloud_mode_usable
+            attrs["cloud_data_max_age_seconds"] = zone_states_max_age_s(
+                _interval_seconds(self.coordinator)
+            )
+            if attrs["cloud_data_connected"]:
+                zone = self.coordinator.data.zone_states.get(str(self._zone_id))
+                attrs |= override_timing_attributes(zone)
         return attrs

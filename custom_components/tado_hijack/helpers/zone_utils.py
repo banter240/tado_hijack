@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.util import dt as dt_util
 
 from ..const import (
+    GEN_CLASSIC,
+    GEN_X,
     POWER_OFF,
     TEMP_TOLERANCE,
     ZONE_SAMPLE_MAX_AGE_S,
@@ -95,6 +97,78 @@ def cloud_climate_can_follow_schedule(
     return False if zone is None else get_zone_type(zone) in _CLOUD_CLIMATE_TYPES
 
 
+def cloud_zone_data_is_live(
+    coordinator: TadoDataUpdateCoordinator, zone_id: int
+) -> bool:
+    """True when the cloud reading may speak for this room right now.
+
+    Single gate for everything cloud-derived about a zone's mode:
+    the last zone fetch must be fresh AND succeeded, the room must be
+    connected (generation-aware: Classic reports link.state, Tado X
+    reports connection_state), and in linked setups the cloud target
+    must match the local climate — a local change that is still
+    uploading must not get confirmed by an older cloud read.
+    """
+    interval = coordinator.update_interval
+    if not coordinator.last_update_success or not zone_states_are_live(
+        coordinator.zone_states_age(zone_id),
+        interval.total_seconds() if interval else None,
+    ):
+        return False
+    state = zone_state(coordinator, zone_id)
+    if state is None:
+        return False
+    if coordinator.generation == GEN_CLASSIC:
+        link = getattr(state, "link", None)
+        status = getattr(link, "state", None)
+        connected = str(getattr(status, "value", status)).upper() in {
+            "ONLINE",
+            "CONNECTED",
+        }
+    elif coordinator.generation == GEN_X:
+        status = getattr(state, "connection_state", None)
+        connected = str(getattr(status, "value", status)).upper() == "CONNECTED"
+    else:
+        return False
+    return connected and _cloud_matches_linked_climates(coordinator, zone_id, state)
+
+
+def _cloud_matches_linked_climates(
+    coordinator: TadoDataUpdateCoordinator, zone_id: int, state: Any
+) -> bool:
+    """Confirm a cloud target only while the local climates agree with it.
+
+    HomeKit and Matter never say whether the same target was set
+    manually or by the schedule; a matching setpoint is the best proof
+    available that nothing local is mid-upload. Unmapped zones have no
+    local voice, so the cloud reading stands.
+    """
+    if getattr(coordinator, "full_cloud_mode", False):
+        return True
+    tracker = getattr(coordinator, "availability_tracker", None)
+    hass = getattr(coordinator, "hass", None)
+    if (
+        tracker is None
+        or not tracker.initial_scan_complete
+        or hass is None
+        or zone_id not in coordinator.zones_meta
+    ):
+        return False
+    # Imported here to avoid a module cycle: local_climate uses zone helpers.
+    from .local_climate import climate_power_temp, linked_climate_ids
+
+    cloud_setting = zone_setting_power_temp(state)
+    for entity_id in linked_climate_ids(coordinator, zone_id):
+        local_setting = climate_power_temp(hass.states.get(entity_id))
+        if (
+            local_setting is None
+            or cloud_setting is None
+            or not same_setpoint(*cloud_setting, *local_setting)
+        ):
+            return False
+    return True
+
+
 def zone_follows_cloud_schedule(
     coordinator: TadoDataUpdateCoordinator, zone_id: int
 ) -> bool:
@@ -148,18 +222,26 @@ def cloud_reading_is_live(sample: Any, *, now: datetime | None = None) -> bool:
     return age_s <= ZONE_SAMPLE_MAX_AGE_S
 
 
+def zone_states_max_age_s(interval_s: float | None) -> float:
+    """How old zone states may be before they count as stale.
+
+    The single source for the staleness limit; the predicate below and
+    the zone_mode sensor attribute both derive from it. Two zone polls,
+    never below five minutes, never above four hours.
+    """
+    limit = float(ZONE_SAMPLE_MAX_AGE_S)
+    if interval_s:
+        limit = min(limit, max(2 * interval_s, ZONE_STATES_STALE_FLOOR_S))
+    return limit
+
+
 def zone_states_are_live(age_s: float | None, interval_s: float | None) -> bool:
     """True when the last room states can still stand in for the room.
 
     They go stale after two zone polls, never before five minutes and never
     after four hours. No fetch yet is not live.
     """
-    if age_s is None:
-        return False
-    limit = float(ZONE_SAMPLE_MAX_AGE_S)
-    if interval_s:
-        limit = min(limit, max(2 * interval_s, ZONE_STATES_STALE_FLOOR_S))
-    return age_s <= limit
+    return False if age_s is None else age_s <= zone_states_max_age_s(interval_s)
 
 
 def trv_serials(zones_meta: Mapping[int, Any], zone_id: int | None = None) -> list[str]:

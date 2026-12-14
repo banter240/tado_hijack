@@ -547,9 +547,13 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
         """Return the away temperature for a zone."""
         return self.data_manager.away_cache.get(zone_id)
 
-    def zone_states_age(self) -> float | None:
-        """Seconds since room states last arrived, None before the first."""
-        return self.data_manager.zone_states_age()
+    def zone_states_age(self, zone_id: int | None = None) -> float | None:
+        """Seconds since room states last arrived, None before the first.
+
+        With zone_id: age of the last fetch that may confirm this room's
+        cloud mode (None while unconfirmed).
+        """
+        return self.data_manager.zone_states_age(zone_id)
 
     async def async_get_capabilities(self, zone_id: int) -> Any:
         """Return capabilities for a zone."""
