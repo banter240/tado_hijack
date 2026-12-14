@@ -291,3 +291,13 @@ def test_competing_default_writes_are_serialized() -> None:
         assert coord._default_termination[3] == {"typeSkillBasedApp": "TADO_MODE"}
 
     asyncio.run(scenario())
+
+
+def test_read_next_time_block_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    coord = _coordinator(readback="NEXT_TIME_BLOCK")
+    handler = _handler(monkeypatch, {coord: [3]}, "get_device_override_default")
+    result = asyncio.run(
+        handler(SimpleNamespace(data={"entity_id": "climate.room", "refresh": True}))
+    )
+    assert result["zones"][0]["mode"] == "next_block"
+    assert result["zones"][0]["source"] == "cloud"

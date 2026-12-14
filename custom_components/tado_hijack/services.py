@@ -33,6 +33,7 @@ from .const import (
     TADOX_VIRTUAL_HOT_WATER_ZONE_ID,
     TEMP_MAX_HEATING_X,
     TERMINATION_MANUAL,
+    TERMINATION_NEXT_TIME_BLOCK,
     TERMINATION_TADO_MODE,
     TERMINATION_TIMER,
     ZONE_TYPE_HEATING,
@@ -321,6 +322,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:  # noqa: C901
             raise ServiceValidationError("refresh must be true or false")
         modes = {
             TERMINATION_MANUAL: "manual",
+            TERMINATION_NEXT_TIME_BLOCK: "next_block",
             TERMINATION_TADO_MODE: "next_block",
             TERMINATION_TIMER: "timer",
         }
