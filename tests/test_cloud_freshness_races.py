@@ -290,3 +290,30 @@ def test_initial_local_mapping_invalidates_earlier_cloud_poll(
     assert cloud_zone_data_is_live(coord, 1) is False
     manager._zone_fetched_at["1"] = time.monotonic()
     assert cloud_zone_data_is_live(coord, 1) is True
+
+
+def test_room_move_invalidates_old_and_new_zone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    coord, manager, _api, _zone = _setup()
+    tracker = _tracker(coord)
+    coord.hass.states = SimpleNamespace(get=lambda _id: _source())
+    monkeypatch.setattr(
+        availability_tracker, "get_climate_entity_id", lambda *_: "climate.local"
+    )
+    monkeypatch.setattr(availability_tracker, "invalidate_cache", lambda: None)
+    monkeypatch.setattr(tracker, "_resubscribe", lambda: None)
+    tracker.refresh()
+    manager._zone_fetched_at.update(
+        {"1": time.monotonic(), "2": time.monotonic(), "3": time.monotonic()}
+    )
+    coord.zones_meta = {
+        1: SimpleNamespace(devices=[]),
+        2: SimpleNamespace(devices=[SimpleNamespace(serial_no="serial")]),
+        3: SimpleNamespace(devices=[]),
+    }
+    tracker.refresh()
+    assert tracker.get_entity_id("serial") == "climate.local"
+    assert manager.zone_states_age(1) is None
+    assert manager.zone_states_age(2) is None
+    assert manager.zone_states_age(3) is not None

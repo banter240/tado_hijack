@@ -51,6 +51,7 @@ class AvailabilityTracker:
         self._hass = coordinator.hass
         self._generation = coordinator.generation
         self._entity_by_serial: dict[str, str] = {}
+        self._zone_by_serial: dict[str, int] = {}
         self._serial_by_entity: dict[str, str] = {}
         self._available: dict[str, bool] = {}
         self._initial_scan_complete = False
@@ -82,8 +83,14 @@ class AvailabilityTracker:
         for serial in serials:
             if entity_id := get_climate_entity_id(self._hass, serial, self._generation):
                 desired[serial] = entity_id
+        desired_zones = {
+            serial: zone_id
+            for serial in desired
+            if (zone_id := zone_id_for_serial(self._coordinator.zones_meta, serial))
+            is not None
+        }
 
-        if desired == self._entity_by_serial:
+        if desired == self._entity_by_serial and desired_zones == self._zone_by_serial:
             if not self._initial_scan_complete:
                 self._initial_scan_complete = True
                 self._coordinator.async_update_listeners()
@@ -91,8 +98,12 @@ class AvailabilityTracker:
 
         changed_serials = {
             serial
-            for serial in self._entity_by_serial.keys() | desired.keys()
+            for serial in self._zone_by_serial.keys()
+            | desired_zones.keys()
+            | self._entity_by_serial.keys()
+            | desired.keys()
             if self._entity_by_serial.get(serial) != desired.get(serial)
+            or self._zone_by_serial.get(serial) != desired_zones.get(serial)
         }
         for serial in set(self._entity_by_serial) - set(desired):
             self._available.pop(serial, None)
@@ -108,9 +119,10 @@ class AvailabilityTracker:
         changed_zones = {
             zone_id
             for serial in changed_serials
-            if (zone_id := zone_id_for_serial(self._coordinator.zones_meta, serial))
-            is not None
+            for zone_id in (self._zone_by_serial.get(serial), desired_zones.get(serial))
+            if zone_id is not None
         }
+        self._zone_by_serial = desired_zones
         for zone_id in changed_zones:
             self._coordinator.data_manager.invalidate_zone_mode(zone_id)
         self._resubscribe()
@@ -269,6 +281,7 @@ class AvailabilityTracker:
         self._on_state_callbacks.clear()
         self._on_map_callbacks.clear()
         self._entity_by_serial.clear()
+        self._zone_by_serial.clear()
         self._serial_by_entity.clear()
         self._available.clear()
         self._initial_scan_complete = False
