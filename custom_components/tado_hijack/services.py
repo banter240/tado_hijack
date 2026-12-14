@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
 
 from .const import (
@@ -20,8 +20,11 @@ from .const import (
     POWER_ON,
     SERVICE_ADD_METER_READING,
     SERVICE_BOOST_ALL_ZONES,
+    SERVICE_GET_DEVICE_OVERRIDE_DEFAULT,
     SERVICE_MANUAL_POLL,
     SERVICE_RESUME_ALL_SCHEDULES,
+    SERVICE_SET_DEFAULT_MANUAL_DURATION,
+    SERVICE_SET_DEVICE_OVERRIDE_DEFAULT,
     SERVICE_SET_MODE,
     SERVICE_SET_MODE_ALL,
     SERVICE_SET_SCHEDULE,
@@ -29,6 +32,9 @@ from .const import (
     SERVICE_TURN_OFF_ALL_ZONES,
     TADOX_VIRTUAL_HOT_WATER_ZONE_ID,
     TEMP_MAX_HEATING_X,
+    TERMINATION_MANUAL,
+    TERMINATION_TADO_MODE,
+    TERMINATION_TIMER,
     ZONE_TYPE_HEATING,
     ZONE_TYPE_HOT_WATER,
 )
@@ -156,6 +162,25 @@ def _coord_zones_for_entities(
     return coord_map
 
 
+def _classic_default_zones(
+    hass: HomeAssistant, entity_ids: Any, service_name: str
+) -> dict[TadoDataUpdateCoordinator, list[int]]:
+    """Resolve every requested room before a Classic default operation."""
+    if not entity_ids or not isinstance(entity_ids, str | list):
+        raise ServiceValidationError("At least one zone entity is required")
+    requested = [entity_ids] if isinstance(entity_ids, str) else entity_ids
+    coord_map = _coord_zones_for_entities(hass, requested, service_name)
+    if sum(len(zone_ids) for zone_ids in coord_map.values()) != len(requested):
+        raise ServiceValidationError("Some Tado zones could not be resolved")
+    if any(coord.generation == GEN_X for coord in coord_map):
+        raise ServiceValidationError(
+            "Default overlay is only supported for Tado Classic"
+        )
+    return {
+        coord: list(dict.fromkeys(zone_ids)) for coord, zone_ids in coord_map.items()
+    }
+
+
 def _get_all_coordinators(hass: HomeAssistant) -> list[TadoDataUpdateCoordinator]:
     """Return all active TadoDataUpdateCoordinators."""
     return [
@@ -246,6 +271,92 @@ async def async_setup_services(hass: HomeAssistant) -> None:  # noqa: C901
         for coord, zone_ids in coord_map.items():
             if zone_ids:
                 await _execute_set_mode(coord, zone_ids, params)
+
+    async def handle_set_default_manual_duration(call: ServiceCall) -> None:
+        """Keep compatibility with the earlier manual-only action."""
+        await _set_device_override_defaults(call, {"type": TERMINATION_MANUAL})
+
+    async def _set_device_override_defaults(
+        call: ServiceCall, condition: dict[str, Any]
+    ) -> None:
+        coord_map = _classic_default_zones(
+            hass, call.data.get("entity_id"), SERVICE_SET_DEVICE_OVERRIDE_DEFAULT
+        )
+        for coord, zone_ids in coord_map.items():
+            for zone_id in zone_ids:
+                await coord.async_set_device_override_default(zone_id, condition)
+
+    async def handle_set_device_override_default(call: ServiceCall) -> None:
+        """Set default device override mode for selected Classic rooms."""
+        mode = call.data.get("mode")
+        modes = {
+            "manual": TERMINATION_MANUAL,
+            "next_block": TERMINATION_TADO_MODE,
+            "timer": TERMINATION_TIMER,
+        }
+        if not isinstance(mode, str) or mode not in modes:
+            raise ServiceValidationError("Mode must be manual, next_block, or timer")
+        duration = call.data.get("duration_seconds")
+        if mode == "timer":
+            if (
+                not isinstance(duration, int)
+                or isinstance(duration, bool)
+                or duration <= 0
+            ):
+                raise ServiceValidationError("Timer needs positive duration_seconds")
+        elif duration is not None:
+            raise ServiceValidationError("duration_seconds is only valid for timer")
+        condition: dict[str, Any] = {"type": modes[mode]}
+        if mode == "timer":
+            condition["durationInSeconds"] = duration
+        await _set_device_override_defaults(call, condition)
+
+    async def handle_get_device_override_default(call: ServiceCall) -> dict[str, Any]:
+        """Return cached or explicitly refreshed Classic room defaults."""
+        coord_map = _classic_default_zones(
+            hass, call.data.get("entity_id"), SERVICE_GET_DEVICE_OVERRIDE_DEFAULT
+        )
+        refresh = call.data.get("refresh", False)
+        if not isinstance(refresh, bool):
+            raise ServiceValidationError("refresh must be true or false")
+        modes = {
+            TERMINATION_MANUAL: "manual",
+            TERMINATION_TADO_MODE: "next_block",
+            TERMINATION_TIMER: "timer",
+        }
+        rows: list[dict[str, Any]] = []
+        for coord, zone_ids in coord_map.items():
+            for zone_id in zone_ids:
+                value, source = await coord.async_get_device_override_default(
+                    zone_id, refresh=refresh
+                )
+                termination_type = value.get("typeSkillBasedApp")
+                mode = (
+                    modes.get(termination_type)
+                    if isinstance(termination_type, str)
+                    else None
+                )
+                if mode is None:
+                    raise ServiceValidationError(f"Unknown default for zone {zone_id}")
+                row: dict[str, Any] = {
+                    "config_entry_id": coord.config_entry.entry_id,
+                    "zone_id": zone_id,
+                    "mode": mode,
+                    "source": source,
+                }
+                if mode == "timer":
+                    seconds = value.get("durationInSeconds")
+                    if (
+                        not isinstance(seconds, int)
+                        or isinstance(seconds, bool)
+                        or seconds <= 0
+                    ):
+                        raise ServiceValidationError(
+                            f"Invalid cached timer for zone {zone_id}"
+                        )
+                    row["duration_seconds"] = seconds
+                rows.append(row)
+        return {"zones": rows}
 
     async def handle_set_mode_all(call: ServiceCall) -> None:
         """Service to set a manual overlay for all heating/AC zones (batched)."""
@@ -413,6 +524,18 @@ async def async_setup_services(hass: HomeAssistant) -> None:  # noqa: C901
     )
     hass.services.async_register(DOMAIN, SERVICE_BOOST_ALL_ZONES, handle_boost_all)
     hass.services.async_register(DOMAIN, SERVICE_SET_MODE, handle_set_mode)
+    hass.services.async_register(
+        DOMAIN, SERVICE_SET_DEFAULT_MANUAL_DURATION, handle_set_default_manual_duration
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_SET_DEVICE_OVERRIDE_DEFAULT, handle_set_device_override_default
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_DEVICE_OVERRIDE_DEFAULT,
+        handle_get_device_override_default,
+        supports_response=SupportsResponse.ONLY,
+    )
     hass.services.async_register(DOMAIN, SERVICE_SET_MODE_ALL, handle_set_mode_all)
     hass.services.async_register(
         DOMAIN, SERVICE_SET_WATER_HEATER_MODE, handle_set_water_heater_mode
@@ -508,6 +631,9 @@ async def async_unload_services(hass: HomeAssistant) -> None:
     hass.services.async_remove(DOMAIN, SERVICE_TURN_OFF_ALL_ZONES)
     hass.services.async_remove(DOMAIN, SERVICE_BOOST_ALL_ZONES)
     hass.services.async_remove(DOMAIN, SERVICE_SET_MODE)
+    hass.services.async_remove(DOMAIN, SERVICE_SET_DEFAULT_MANUAL_DURATION)
+    hass.services.async_remove(DOMAIN, SERVICE_SET_DEVICE_OVERRIDE_DEFAULT)
+    hass.services.async_remove(DOMAIN, SERVICE_GET_DEVICE_OVERRIDE_DEFAULT)
     hass.services.async_remove(DOMAIN, SERVICE_SET_MODE_ALL)
     hass.services.async_remove(DOMAIN, SERVICE_SET_WATER_HEATER_MODE)
     hass.services.async_remove(DOMAIN, SERVICE_ADD_METER_READING)

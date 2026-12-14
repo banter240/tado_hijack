@@ -993,6 +993,26 @@ data:
 
 <br>
 
+### Set the default duration for device overrides
+
+On Tado Classic, call `tado_hijack.set_default_manual_duration` with one or more room entities to set the default duration for changes made through a physical device or HomeKit to **Manual**. Those overrides stay active until the schedule is resumed. This changes the default for all device-initiated changes in the selected rooms, not only Home Assistant commands.
+
+The action makes one cloud API write per room and caches the accepted value in memory. It does not read the value back, and changes made elsewhere may not be reflected in the cache until the integration restarts. Rooms are updated sequentially; if a later request fails, earlier changes remain in effect. This action is not supported on Tado X. The action does not itself provide offline scheduling or resume a schedule.
+
+For other Classic defaults, use `tado_hijack.set_device_override_default` with
+one or more zone `entity_id`s and `mode: manual`, `next_block`, or `timer`.
+For `timer`, also supply a positive integer `duration_seconds`. Each selected
+room is written separately; this is not a home-wide Tado default. The older
+`set_default_manual_duration` action remains available.
+
+Use `tado_hijack.get_device_override_default` with the same entity selection
+and a `response_variable` to read `zones` containing `config_entry_id`,
+`zone_id`, `mode`, and `source` (`cache` or `cloud`), plus `duration_seconds`
+for timers. The action uses the in-memory cache when available; set
+`refresh: true` to read from Tado, costing one request per room. A cached
+value may have been accepted by Tado without a readback and can become stale
+when settings are changed elsewhere.
+
 ## Known Constraints
 
 <br>
