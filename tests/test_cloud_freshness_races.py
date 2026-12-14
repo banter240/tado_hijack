@@ -21,6 +21,7 @@ from custom_components.tado_hijack.helpers.availability_tracker import (
 from custom_components.tado_hijack.helpers.data_manager import TadoDataManager
 from custom_components.tado_hijack.helpers.local_proxy import TadoLocalClimateProxy
 from custom_components.tado_hijack.helpers.zone_utils import cloud_zone_data_is_live
+from custom_components.tado_hijack.lib.tadox_models import TadoXZoneState
 from custom_components.tado_hijack.models import CommandType, TadoCommand
 
 
@@ -78,6 +79,24 @@ def test_tado_x_requires_connected_state(status: str | None, expected: bool) -> 
     coord.generation = GEN_X
     coord.data.zone_states["1"] = SimpleNamespace(connection_state=status)
     manager._zone_fetched_at["1"] = 1
+    coord.zone_states_age = lambda _zone_id: 0
+    assert cloud_zone_data_is_live(coord, 1) is expected
+
+
+@pytest.mark.parametrize(
+    "status,expected", [("CONNECTED", True), ("DISCONNECTED", False)]
+)
+def test_real_tado_x_zone_connection(status: str, expected: bool) -> None:
+    coord, _manager, _api, _zone = _setup()
+    coord.generation = GEN_X
+    coord.data.zone_states["1"] = TadoXZoneState.model_validate(
+        {
+            "id": 1,
+            "name": "Room",
+            "setting": {"power": "ON"},
+            "connection": {"state": status},
+        }
+    )
     coord.zone_states_age = lambda _zone_id: 0
     assert cloud_zone_data_is_live(coord, 1) is expected
 
