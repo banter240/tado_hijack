@@ -213,8 +213,10 @@ def _cloud_matches_linked_climates(
     cloud_setting = zone_setting_power_temp(state)
     for entity_id in linked_climate_ids(coordinator, zone_id):
         local_setting = climate_power_temp(hass.states.get(entity_id))
-        if local_setting is not None and (
-            cloud_setting is None or not same_setpoint(*cloud_setting, *local_setting)
+        if (
+            local_setting is None
+            or cloud_setting is None
+            or not same_setpoint(*cloud_setting, *local_setting)
         ):
             return False
     return True

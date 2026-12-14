@@ -215,6 +215,27 @@ def test_fresh_cloud_response_must_match_local_setpoint() -> None:
     assert cloud_zone_data_is_live(coord, 1) is True
 
 
+@pytest.mark.parametrize("local_state", [None, "unknown", "unavailable"])
+def test_mapped_unavailable_climate_cannot_confirm_cloud_mode(
+    local_state: str | None,
+) -> None:
+    coord, _manager, _api, zone = _setup()
+    coord.zone_states_age = lambda _zone_id: 0
+    zone.setting = SimpleNamespace(
+        power="ON", temperature=SimpleNamespace(celsius=19.0)
+    )
+    coord.full_cloud_mode = False
+    coord.availability_tracker = SimpleNamespace(
+        initial_scan_complete=True, get_entity_id=lambda _serial: "climate.local"
+    )
+    coord.hass.states = SimpleNamespace(
+        get=lambda _entity_id: (
+            State("climate.local", local_state) if local_state is not None else None
+        )
+    )
+    assert cloud_zone_data_is_live(coord, 1) is False
+
+
 def test_linked_cloud_mode_waits_for_initial_map_and_allows_unmapped(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
