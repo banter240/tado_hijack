@@ -1160,6 +1160,48 @@
           "description": "Wenn an, gelten die Blöcke auch bei Abwesenheit."
         }
       }
+    },
+    "set_default_manual_duration": {
+      "name": "Geräteänderungen bis zur Fortsetzung beibehalten",
+      "description": "Setzt die Standarddauer für Änderungen am Gerät und über HomeKit auf manuell. Benötigt die Tado-Classic-Cloud-API.",
+      "fields": {
+        "entity_id": {
+          "name": "Zonen-Entitäten",
+          "description": "Die zu ändernden Tado-Zonen. Die ausgewählten Räume werden nacheinander geändert."
+        }
+      }
+    },
+    "set_device_override_default": {
+      "name": "Standarddauer für Geräteänderungen festlegen",
+      "description": "Legt fest, wann Geräte- und HomeKit-Änderungen in ausgewählten Tado-Classic-Räumen enden.",
+      "fields": {
+        "entity_id": {
+          "name": "Zonen-Entitäten",
+          "description": "Zu ändernde Räume."
+        },
+        "mode": {
+          "name": "Modus",
+          "description": "Wähle manual, next_block oder timer."
+        },
+        "duration_seconds": {
+          "name": "Dauer in Sekunden",
+          "description": "Für den Modus timer erforderlich."
+        }
+      }
+    },
+    "get_device_override_default": {
+      "name": "Standarddauer für Geräteänderungen abrufen",
+      "description": "Gibt zwischengespeicherte oder aktualisierte Einstellungen für Tado-Classic-Räume zurück.",
+      "fields": {
+        "entity_id": {
+          "name": "Zonen-Entitäten",
+          "description": "Zu prüfende Räume."
+        },
+        "refresh": {
+          "name": "Aus der Cloud aktualisieren",
+          "description": "Aktuelle Werte von Tado statt aus dem Cache lesen."
+        }
+      }
     }
   },
   "selector": {

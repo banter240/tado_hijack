@@ -229,3 +229,53 @@ set_schedule:
       default: false
       selector:
         boolean: {}
+
+set_default_manual_duration:
+  name: Set device manual duration to indefinite
+  description: Keep HomeKit and device overrides until the schedule is manually resumed.
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          multiple: true
+
+set_device_override_default:
+  name: Set device override default
+  description: Set the Tado Classic default for physical device and HomeKit changes in selected rooms.
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          multiple: true
+    mode:
+      required: true
+      selector:
+        select:
+          options:
+            - manual
+            - next_block
+            - timer
+    duration_seconds:
+      selector:
+        number:
+          min: 1
+          max: 2147483647
+          step: 1
+          mode: box
+          unit_of_measurement: s
+
+get_device_override_default:
+  name: Get device override defaults
+  description: Return the cached or freshly fetched Tado Classic device override defaults for selected rooms.
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          multiple: true
+    refresh:
+      default: false
+      selector:
+        boolean: {}

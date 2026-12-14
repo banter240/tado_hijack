@@ -1160,6 +1160,48 @@
           "description": "When on, these blocks stay active even if the home is Away."
         }
       }
+    },
+    "set_default_manual_duration": {
+      "name": "Keep device overrides until resumed",
+      "description": "Set the default duration for physical device and HomeKit changes to manual. Requires the Tado Classic cloud API.",
+      "fields": {
+        "entity_id": {
+          "name": "Zone entities",
+          "description": "Tado zone entities to update. The selected rooms are written sequentially."
+        }
+      }
+    },
+    "set_device_override_default": {
+      "name": "Set device override default",
+      "description": "Set when device and HomeKit changes end in selected Tado Classic rooms.",
+      "fields": {
+        "entity_id": {
+          "name": "Zone entities",
+          "description": "Rooms to update."
+        },
+        "mode": {
+          "name": "Mode",
+          "description": "Choose manual, next_block, or timer."
+        },
+        "duration_seconds": {
+          "name": "Duration in seconds",
+          "description": "Required when the mode is timer."
+        }
+      }
+    },
+    "get_device_override_default": {
+      "name": "Get device override defaults",
+      "description": "Return cached or refreshed device override defaults for Tado Classic rooms.",
+      "fields": {
+        "entity_id": {
+          "name": "Zone entities",
+          "description": "Rooms to inspect."
+        },
+        "refresh": {
+          "name": "Refresh from cloud",
+          "description": "Read current values from Tado instead of the cache."
+        }
+      }
     }
   },
   "selector": {

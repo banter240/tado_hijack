@@ -99,6 +99,7 @@ from .const import (
     TEMP_DEFAULT_HEATING,
     TEMP_DEFAULT_HOT_WATER,
     TERMINATION_MANUAL,
+    TERMINATION_TIMER,
     THROTTLE_RECOVERY_INTERVAL_S,
     TIMETABLE_SELECT_MIXED,
     TIMETABLE_SEVEN_DAY,
@@ -421,6 +422,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
         self.bridges: list[Device] = []
         self._climate_to_zone: dict[str, int] = {}
         self._default_termination: dict[int, dict[str, Any]] = {}
+        self._default_termination_locks: dict[int, asyncio.Lock] = {}
         self._polling_calls_today = 0
         self._last_quota_reset: datetime | None = None
         self._last_remaining: int | None = None
@@ -3014,21 +3016,76 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
             # defaultOverlay only exists on the v2 API; the TADO_MODE fallback
             # from a failed read would be rejected by manualControl.
             return {"typeSkillBasedApp": TERMINATION_MANUAL}
-        cached = self._default_termination.get(zone_id)
-        if cached is not None:
-            return dict(cached)
         try:
-            payload = await self.client.get_zone_default_overlay(zone_id)
+            value, _ = await self.async_get_device_override_default(zone_id)
+            return value
         except Exception:
             _LOGGER.debug(
                 "Default overlay for zone %s was not read", zone_id, exc_info=True
             )
             return until_next_block_termination()
-        parsed = termination_from_default_overlay(payload)
-        if parsed is None:
-            return until_next_block_termination()
-        self._default_termination[zone_id] = parsed
-        return dict(parsed)
+
+    async def async_get_device_override_default(
+        self, zone_id: int, *, refresh: bool = False
+    ) -> tuple[dict[str, Any], str]:
+        """Cached default termination, or a fresh cloud read for one zone.
+
+        Serialized per zone: a read racing a write (or another read) on the
+        same room must not interleave. Returns the parsed termination and
+        where it came from ("cache" or "cloud").
+        """
+        async with self._default_termination_lock(zone_id):
+            cached = self._default_termination.get(zone_id)
+            if cached is not None and not refresh:
+                return dict(cached), "cache"
+            payload = await self.client.get_zone_default_overlay(zone_id)
+            condition = payload.get("terminationCondition")
+            if (
+                isinstance(condition, dict)
+                and condition.get("type") == TERMINATION_TIMER
+            ):
+                seconds = condition.get("durationInSeconds")
+                if (
+                    not isinstance(seconds, int)
+                    or isinstance(seconds, bool)
+                    or seconds <= 0
+                ):
+                    raise ServiceValidationError(
+                        f"Invalid timer default for zone {zone_id}"
+                    )
+            parsed = termination_from_default_overlay(payload)
+            if parsed is None:
+                raise ServiceValidationError(f"Unknown default for zone {zone_id}")
+            self._default_termination[zone_id] = parsed
+            return dict(parsed), "cloud"
+
+    async def async_set_device_override_default(
+        self, zone_id: int, condition: dict[str, Any]
+    ) -> None:
+        """Write the room's default termination and cache the accepted value.
+
+        Discards the old cache first: a timed-out write may still land on
+        the server, so a stale cached value must not survive the failure.
+        No readback — the accepted condition is what we just validated.
+        """
+        async with self._default_termination_lock(zone_id):
+            self._default_termination.pop(zone_id, None)
+            await self.client.set_zone_default_overlay(zone_id, condition)
+            self._default_termination[zone_id] = {
+                "typeSkillBasedApp": condition["type"],
+                **(
+                    {"durationInSeconds": condition["durationInSeconds"]}
+                    if condition["type"] == TERMINATION_TIMER
+                    else {}
+                ),
+            }
+
+    def _default_termination_lock(self, zone_id: int) -> asyncio.Lock:
+        """Per-zone lock for default-termination read/write pairs."""
+        lock = self._default_termination_locks.get(zone_id)
+        if lock is None:
+            lock = self._default_termination_locks[zone_id] = asyncio.Lock()
+        return lock
 
     async def _async_room_overlay(
         self,

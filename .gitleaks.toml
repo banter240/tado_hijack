@@ -38,3 +38,13 @@
           'POISON-AUTHKEY',
           '_POISON_KEY',
       ]
+
+    [[rules.allowlists]]
+      description = "Device-override vocabulary and entry-id row builders"
+      regexTarget = "line"
+      regexes = [
+          'typeSkillBasedApp',
+          'config_entry_id',
+          'next_block',
+          'durationInSeconds',
+      ]

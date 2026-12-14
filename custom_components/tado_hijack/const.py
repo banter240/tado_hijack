@@ -364,6 +364,23 @@ KNOWN_TERMINATION_TYPES: Final[frozenset[str]] = frozenset(
     }
 )
 
+# Service vocabulary for the Classic device-override default. The service
+# speaks in modes (manual / next_block / timer); the API in termination
+# types. One map, both directions — the reader and the writer must never
+# drift apart. TADO_MODE and NEXT_TIME_BLOCK both mean "until the next
+# schedule block" (the API sends whichever spelling the account prefers).
+DEVICE_OVERRIDE_MODES: Final[dict[str, str]] = {
+    "manual": TERMINATION_MANUAL,
+    "next_block": TERMINATION_TADO_MODE,
+    "timer": TERMINATION_TIMER,
+}
+DEVICE_OVERRIDE_MODE_BY_TERMINATION: Final[dict[str, str]] = {
+    TERMINATION_MANUAL: "manual",
+    TERMINATION_TADO_MODE: "next_block",
+    TERMINATION_NEXT_TIME_BLOCK: "next_block",
+    TERMINATION_TIMER: "timer",
+}
+
 # Auto API Quota
 API_RESET_DEFAULT_UTC_HOUR: Final = 11  # Default reset hour in UTC
 API_RESET_MIN_PERCENT: Final = (
@@ -387,6 +404,9 @@ SERVICE_RESUME_ALL_SCHEDULES = "resume_all_schedules"
 SERVICE_TURN_OFF_ALL_ZONES = "turn_off_all_zones"
 SERVICE_BOOST_ALL_ZONES = "boost_all_zones"
 SERVICE_SET_MODE = "set_mode"
+SERVICE_SET_DEFAULT_MANUAL_DURATION = "set_default_manual_duration"
+SERVICE_SET_DEVICE_OVERRIDE_DEFAULT = "set_device_override_default"
+SERVICE_GET_DEVICE_OVERRIDE_DEFAULT = "get_device_override_default"
 SERVICE_SET_MODE_ALL = "set_mode_all_zones"
 SERVICE_SET_WATER_HEATER_MODE = "set_water_heater_mode"
 SERVICE_ADD_METER_READING = "add_meter_reading"
