@@ -136,6 +136,14 @@ def test_local_unknown_is_not_published_as_available(
     assert proxy.available is False
 
 
+def test_local_climate_is_available_when_source_reports_heat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    proxy = TadoLocalClimateProxy.__new__(TadoLocalClimateProxy)
+    monkeypatch.setattr(proxy, "_source", lambda: _source("heat", 19))
+    assert proxy.available is True
+
+
 def test_inflight_poll_cannot_confirm_zone_changed_locally() -> None:
     async def run() -> None:
         coord, manager, _api, zone = _setup()

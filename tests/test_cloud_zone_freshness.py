@@ -73,3 +73,27 @@ def test_zone_mode_sensor_does_not_expose_cached_offline_mode(
         type(entity), "coordinator", property(lambda _self: coord), raising=False
     )
     assert entity.native_value is None
+
+
+def test_zone_mode_sensor_exposes_fresh_connected_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from custom_components.tado_hijack import sensor  # noqa: PLC0415
+    from custom_components.tado_hijack.helpers.tadov3.parsers import (  # noqa: PLC0415
+        parse_zone_mode,
+    )
+
+    entity: Any = sensor.TadoGenericZoneSensor.__new__(sensor.TadoGenericZoneSensor)
+    entity._definition = {
+        "key": "zone_mode",
+        "value_fn": lambda coord, zone_id: parse_zone_mode(
+            coord.data.zone_states[str(zone_id)]
+        ),
+    }
+    entity._zone_id = 1
+    coord = coordinator()
+    coord.api_manager = SimpleNamespace(pending_keys=set())
+    monkeypatch.setattr(
+        type(entity), "coordinator", property(lambda _self: coord), raising=False
+    )
+    assert entity.native_value == "schedule"
