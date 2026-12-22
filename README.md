@@ -1070,16 +1070,19 @@ Sharing diagnostics **should be safe**. Our built-in Diagnostic Report uses **Mu
 
 <br>
 
-Enable verbose logging in your `configuration.yaml` to see what happens behind the scenes:
+Two switches affect it, and either one alone is enough:
 
-```yaml
-logger:
-  default: info
-  logs:
-    custom_components.tado_hijack: debug
-```
+- **The integration option:** Settings → Devices & services → Tado Hijack → Configure → API Proxy & Advanced → Log Level → `DEBUG`. This applies to the `custom_components.tado_hijack` and `tadoasync` loggers at setup, so the raw classic v2 request layer shows up too.
+- **Home Assistant's own logger:** the **Enable debug logging** button on the integration page, or a `logger:` block in `configuration.yaml`:
 
-The library logger is `tadoasync`. Add `tadoasync: debug` to also see the raw classic v2 request layer.
+  ```yaml
+  logger:
+    default: info
+    logs:
+      custom_components.tado_hijack: debug
+  ```
+
+Home Assistant's logger overrides win: once `custom_components.tado_hijack` is set through HA's logger, the integration's own Log Level option no longer changes that logger's level (HA's logger wrapper ignores `setLevel()` calls for overridden loggers). So if you set HA's logger to `debug` and the integration option to `INFO`, the logs stay at `debug`.
 
 <br>
 
