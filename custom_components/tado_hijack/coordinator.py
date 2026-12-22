@@ -188,6 +188,7 @@ from .helpers.timetable import (
     refresh_queue_key,
     set_queue_key,
     unique_zone_ids,
+    zone_has_classic_timetable,
 )
 from .helpers.utils import apply_jitter
 from .helpers.window_controller import WindowController
@@ -2708,7 +2709,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
 
     async def async_refresh_timetable(self, zone_id: int) -> None:
         """Queue a debounced activeTimetable GET for one zone."""
-        if self.generation == GEN_X:
+        if not zone_has_classic_timetable(self, zone_id):
             return
         _LOGGER.info(
             "Queued timetable refresh for zone %s (generation=%s)",
@@ -2722,7 +2723,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
 
     async def _execute_timetable_refresh(self, zone_id: int) -> None:
         """GET one zone's activeTimetable and update the cache (no listener notify)."""
-        if self.generation == GEN_X:
+        if not zone_has_classic_timetable(self, zone_id):
             return
         if self.dummy_handler and self.dummy_handler.is_dummy_zone(zone_id):
             return

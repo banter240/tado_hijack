@@ -357,6 +357,10 @@ def zone_supports_schedule(
     """True if this zone can receive timetable block writes."""
     if tadox_hot_water_schedule_zone(coordinator.generation, zone_id):
         return tadox_hot_water_controllable(coordinator)
+    if zone_id == TADOX_VIRTUAL_HOT_WATER_ZONE_ID:
+        # Classic has no v2 schedule endpoints for the virtual id; its
+        # missing metadata would default to HEATING and 404.
+        return False
     ztype = get_zone_type(coordinator.zones_meta.get(zone_id))
     if coordinator.generation == GEN_X:
         return ztype == ZONE_TYPE_HEATING

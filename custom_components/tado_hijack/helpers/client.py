@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from typing import Any, cast
 
@@ -86,6 +87,17 @@ class TadoHijackClient(Tado):
             # tadoasync conflates non-None with True and update_zone_data()
             # resolves None to False, so the raw payload is authoritative.
             zone_state.open_window_detected = bool(raw_zone.get("openWindowDetected"))
+            if (
+                _LOGGER.isEnabledFor(logging.DEBUG)
+                and raw_zone.get("openWindowDetected") is not None
+            ):
+                _LOGGER.debug(
+                    "Raw zoneStates openWindowDetected for zone %s: %s "
+                    "(openWindow: %s)",
+                    zone_id,
+                    raw_zone.get("openWindowDetected"),
+                    raw_zone.get("openWindow"),
+                )
 
         return zone_states
 

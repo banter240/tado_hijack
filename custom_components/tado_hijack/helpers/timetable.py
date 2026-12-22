@@ -95,18 +95,32 @@ def home_select_value(coordinator: TadoDataUpdateCoordinator) -> str | None:
     return select_option({"type": next(iter(types))}) if len(types) == 1 else None
 
 
+def zone_has_classic_timetable(
+    coordinator: TadoDataUpdateCoordinator, zone_id: int
+) -> bool:
+    """True if this zone exposes the classic activeTimetable endpoint.
+
+    Only classic heating and hot water zones do. Tado X has no timetable
+    switch, and the virtual hot-water id 9001 is Tado X-only: the cloud
+    lists it in classic homes too, but classic has no v2 endpoint for it.
+    """
+    if coordinator.generation == GEN_X:
+        return False
+    if zone_id == TADOX_VIRTUAL_HOT_WATER_ZONE_ID:
+        return False
+    zone = coordinator.zones_meta.get(zone_id)
+    return get_zone_type(zone, None) in TIMETABLE_ZONE_TYPES
+
+
 def compatible_zone_ids(coordinator: TadoDataUpdateCoordinator) -> list[int]:
     """Zone ids that expose classic activeTimetable.
 
     Heating and hot water. Tado X has no timetable switch, so this is empty.
     """
-    if coordinator.generation == GEN_X:
-        return []
     return [
         zone_id
-        for zone_id, zone in coordinator.zones_meta.items()
-        if get_zone_type(zone) in TIMETABLE_ZONE_TYPES
-        and zone_id != TADOX_VIRTUAL_HOT_WATER_ZONE_ID
+        for zone_id in coordinator.zones_meta
+        if zone_has_classic_timetable(coordinator, zone_id)
     ]
 
 
