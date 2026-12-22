@@ -1,3 +1,119 @@
+## [5.15.0-dev.5](https://github.com/banter240/tado_hijack/compare/v5.15.0-dev.4...v5.15.0-dev.5) (2026-12-22)
+
+### ✨ New Features
+
+* feat(freshness): confirm cloud room modes only when they can speak for the room
+
+  A local thermostat change (HomeKit/Matter) could leave a cached cloud
+  Schedule/Manual state standing as the zone_mode sensor value and as the
+  proxy's "on plan" verdict, even though the device had moved on or gone
+  offline. Adapted from PR #237 by @weltenseglr, reworked to house
+  conventions.
+
+  The room mode is confirmed per zone in TadoDataManager: per-zone fetch
+  timestamps plus a revision counter. invalidate_zone_mode() clears the
+  confirmation and is called from four places:
+
+  - availability_tracker: local mode/setpoint changes (a projection over
+    old/new state, so pure temperature readings never invalidate);
+    device remaps retire both the old and the new room; transitions
+    through unavailable also drop it (a reconnect needs a fresh poll)
+  - api_manager: overlay/resume/quick-action/open-window/schedule/
+    timetable commands, on queue AND finish so a poll between the two
+    cannot confirm what the command is about to replace. The command
+    object's zone_id is used, not a parse of the queue key; home-level
+    commands and device-setting writes (offset, child lock, early start,
+    identify) never invalidate (_ZONE_MODE_COMMANDS whitelist next to
+    _READ_COMMANDS)
+  - data_manager._fetch_zones: snapshots revisions and pending keys
+    around the await, so a fetch racing an invalidation or a command
+    loses and cannot smuggle an outdated mode back in as confirmed
+
+  zone_utils.cloud_zone_data_is_live() is the single gate combining
+  fetch freshness, poll success, room connection (Classic link.state vs
+  Tado X connection_state) and, in linked setups, setpoint agreement
+  between the cloud target and every linked local climate. zone_mode
+  reports unknown instead of a stale mode; the proxy's schedule and
+  hvac_action verdicts use the same gate. The staleness formula lives
+  once in zone_states_max_age_s(); the zone_mode sensor derives its
+  new cloud_data_fetched_at / cloud_data_connected /
+  cloud_data_max_age_seconds attributes from it.
+
+  HomeKit and Matter never say whether the same target was set manually
+  or by the schedule, so a manual change to exactly the scheduled
+  setpoint still reads as schedule - matching targets alone cannot
+  prove which mode is active.
+
+  21 tests pin the gate, the invalidation triggers, both fetch races,
+  the initial-scan bootstrap, full-cloud exemption and the sensor
+  behaviour.
+* feat(services): expose Classic device-override defaults
+
+  Physical device and HomeKit changes on Tado Classic follow a
+  room-level default termination the Tado app hides. Three services
+  expose it: set_device_override_default (manual, next_block, timer
+  with a positive duration_seconds), get_device_override_default
+  (response service, in-memory cache unless refresh: true spends one
+  read per room), and the earlier manual-only set_default_manual_
+  duration as a compat alias. Adapted from PR #237 by @weltenseglr,
+  reworked to house conventions.
+
+  TadoHijackClient gains set_zone_default_overlay, a PUT of
+  terminationCondition to the v2 defaultOverlay surface - the missing
+  write half of the existing read.
+
+  The service vocabulary (manual / next_block / timer) and the API
+  termination types translate through DEVICE_OVERRIDE_MODES /
+  DEVICE_OVERRIDE_MODE_BY_TERMINATION in const.py; TADO_MODE and
+  NEXT_TIME_BLOCK both read back as next_block.
+
+  The coordinator holds the cache with a per-zone asyncio.Lock, so a
+  legacy room-default read cannot interleave with a service write and
+  competing writes queue in order. Writes discard the cache first - a
+  timed-out request may still land on the server, so a stale cached
+  value must not survive the failure - then store the accepted
+  condition without a readback. Reads validate the TIMER shape and
+  raise instead of guessing a duration.
+
+  Services validate the whole selection before the first cloud call:
+  unresolvable entities, a spanned Tado X home (defaultOverlay is
+  v2-only) and bad vocabulary abort with zero writes issued. Duplicate
+  entity_ids resolving to one room deduplicate to one write.
+
+  19 tests: gateway payload, vocabulary mapping, validation gates,
+  cache lifecycle, serialization, dedup. Translations en/de/cs;
+  services.yaml; README documents the actions including the quota
+  cost and the readback limitation.
+
+### 🐛 Bug Fixes
+
+* fix(schedule): keep the virtual hot-water zone out of classic fetches
+
+  Classic homes logged "404 zone (9001) ... not found for
+  /schedule/activeTimetable" on every poll. The cloud lists the Tado
+  X-only virtual hot-water zone 9001 in classic homes too, where
+  get_zone_type(None) defaults it to HEATING, so it slipped into the
+  weekly plan rotation and the classic v2 endpoint rejected it.
+
+  zone_supports_schedule() now rejects 9001 on classic, and the timetable
+  path keys off one predicate, zone_has_classic_timetable(), shared by
+  compatible_zone_ids() and both timetable refresh entry points.
+
+  Debug logging in get_zone_states() records the raw openWindowDetected
+  and openWindow pair so #242 reporters can capture whether the cloud flag
+  arrives without Auto-Assist.
+
+### 📚 Documentation
+
+* docs(logging): document both debug logging switches and precedence
+
+  The README only showed a logger: block in configuration.yaml, but the
+  integration also sets the custom_components.tado_hijack and tadoasync
+  loggers from its own Log Level option at setup. Document both switches
+  and note that HA's logger overrides win: HA's HassLogger ignores
+  setLevel() for loggers in its override table, so a logger: block or the
+  Enable debug logging button keeps its level over the integration option.
+
 ## [5.15.0-dev.4](https://github.com/banter240/tado_hijack/compare/v5.15.0-dev.3...v5.15.0-dev.4) (2026-12-13)
 
 ### ✨ New Features
