@@ -1,3 +1,13 @@
+## [5.15.0-dev.6](https://github.com/banter240/tado_hijack/compare/v5.15.0-dev.5...v5.15.0-dev.6) (2026-12-23)
+
+### ✨ New Features
+
+* feat(logging): log the raw openWindow field on the Tado X room poll
+
+  The Classic path logs the raw openWindowDetected/openWindow pair in
+  TadoHijackClient.get_zone_states() so #242 reporters can tell whether
+  the cloud sets the flag without Auto-Assist. Tado X had no equivalent,
+
 ## [5.15.0-dev.5](https://github.com/banter240/tado_hijack/compare/v5.15.0-dev.4...v5.15.0-dev.5) (2026-12-22)
 
 ### ✨ New Features
