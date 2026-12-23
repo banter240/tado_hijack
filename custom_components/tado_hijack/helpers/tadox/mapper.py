@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from pydantic import ValidationError
@@ -119,6 +120,7 @@ class TadoXMapper:
 
         for state in room_states:
             self._audit_zone_state(state)
+            self._log_raw_open_window(state)
             unified_data.zone_states[str(state.room_id)] = state
 
         await self._augment_with_hot_water(unified_data.zone_states)
@@ -151,6 +153,7 @@ class TadoXMapper:
         result: dict[str, Any] = {}
         for state in room_states:
             self._audit_zone_state(state)
+            self._log_raw_open_window(state)
             result[str(state.room_id)] = state
         await self._augment_with_hot_water(result)
         return result
@@ -221,6 +224,21 @@ class TadoXMapper:
     def get_rate_limit_source(self) -> TadoXApi:
         """Return the Hops API bridge as the rate limit data source."""
         return self.bridge
+
+    def _log_raw_open_window(self, state: TadoXZoneState) -> None:
+        """Log the raw openWindow field of a room poll (#232).
+
+        Classic logs the same pair in TadoHijackClient.get_zone_states().
+        The raw value is logged even when it is None so a missing field is
+        distinguishable from a poll that never ran.
+        """
+        if _LOGGER.isEnabledFor(logging.DEBUG):
+            _LOGGER.debug(
+                "Raw rooms openWindow for room %s: %s (activated: %s)",
+                state.room_id,
+                state.open_window,
+                state.open_window_detected,
+            )
 
     def _audit_zone_state(self, state: TadoXZoneState) -> None:
         """Surface unknown enum values from the zone state poll."""
