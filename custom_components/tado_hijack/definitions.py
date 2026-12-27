@@ -7,7 +7,7 @@ from typing import Any, Final, cast
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
-from homeassistant.const import UnitOfTemperature, UnitOfTime
+from homeassistant.const import UnitOfPower, UnitOfTemperature, UnitOfTime
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.util import dt as dt_util
 
@@ -857,6 +857,26 @@ def _not_dummy_zone(coordinator: Any, zone_id: int) -> bool:
     """Real rooms only. A dummy zone has no window contacts."""
     dummy = coordinator.dummy_handler
     return not (dummy and dummy.is_dummy_zone(zone_id))
+
+
+def _ac_power_number(
+    setting: str, maximum: int, unit: str, *, minimum: int = 0
+) -> TadoEntityDefinition:
+    return create_zone_number(
+        key=f"ac_power_{setting}",
+        value_fn=lambda c, zid: getattr(c.ac_power_feedback.settings(zid), setting),
+        set_fn=lambda c, zid, value: c.ac_power_feedback.async_configure(
+            zid, **{setting: value}
+        ),
+        min_value=minimum,
+        max_value=maximum,
+        step=1,
+        unit=unit,
+        entity_category=EntityCategory.CONFIG,
+        supported_zone_types={ZONE_TYPE_AIR_CONDITIONING},
+        supported_generations={GEN_CLASSIC},
+        is_supported_fn=_not_dummy_zone,
+    )
 
 
 def _window_delay_number(key: str, conf_key: str) -> TadoEntityDefinition:
@@ -2077,6 +2097,9 @@ ENTITY_DEFINITIONS: Final[list[TadoEntityDefinition]] = [
     ),
     _window_delay_number("window_open_delay", CONF_ZONE_WINDOW_OPEN_DELAY_S),
     _window_delay_number("window_close_delay", CONF_ZONE_WINDOW_CLOSE_DELAY_S),
+    _ac_power_number("off_watts", 10000, UnitOfPower.WATT),
+    _ac_power_number("on_watts", 10000, UnitOfPower.WATT, minimum=1),
+    _ac_power_number("timeout", 600, UnitOfTime.SECONDS, minimum=15),
     create_zone_switch(
         key="window_resume_schedule",
         value_fn=lambda c, zid: c.window_controller.zone_resumes_schedule(zid),
@@ -2415,6 +2438,18 @@ ENTITY_DEFINITIONS: Final[list[TadoEntityDefinition]] = [
         translation_key="zone_circuit",
         unique_id_suffix="zone_circuit",
         is_supported_fn=lambda c, _zid: bool(c.data_manager.boiler_drivers),
+    ),
+    create_zone_select(
+        key="ac_power_sensor",
+        value_fn=lambda c, zid: c.ac_power_feedback.settings(zid).sensor,
+        options_fn=lambda c, zid: c.ac_power_feedback.sensor_options(zid),
+        select_option_fn=lambda c, zid, value: c.ac_power_feedback.async_configure(
+            zid, sensor=value
+        ),
+        icon="mdi:flash",
+        entity_category=EntityCategory.CONFIG,
+        supported_generations={GEN_CLASSIC},
+        is_supported_fn=_not_dummy_zone,
     ),
     create_zone_select(
         key="fan_speed",

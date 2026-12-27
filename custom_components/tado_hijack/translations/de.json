@@ -419,6 +419,15 @@
       "open_window_timeout": {
         "name": "Zeitlimit bei offenem Fenster"
       },
+      "ac_power_off_watts": {
+        "name": "Standby-Schwelle der Klimaanlage"
+      },
+      "ac_power_on_watts": {
+        "name": "Betriebsschwelle der Klimaanlage"
+      },
+      "ac_power_timeout": {
+        "name": "Zeitlimit für die Betriebsbestätigung"
+      },
       "window_open_delay": {
         "name": "Fenster-Öffnungsverzögerung"
       },
@@ -489,6 +498,12 @@
           "low": "Niedrig",
           "middle": "Mittel",
           "high": "Hoch"
+        }
+      },
+      "ac_power_sensor": {
+        "name": "Leistungssensor der Klimaanlage",
+        "state": {
+          "none": "Keiner"
         }
       },
       "vertical_swing": {

@@ -1,0 +1,306 @@
+"""Observe Classic AC power independently from Tado's requested state."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, replace
+from datetime import datetime
+from math import isfinite
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.components.sensor import SensorDeviceClass
+from homeassistant.const import ATTR_DEVICE_CLASS, ATTR_UNIT_OF_MEASUREMENT, UnitOfPower
+from homeassistant.core import HomeAssistant, State, callback
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_state_change_event,
+    async_track_state_report_event,
+)
+from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_conversion import PowerConverter
+
+from ..const import POWER_OFF, POWER_ON, ZONE_TYPE_AIR_CONDITIONING
+
+if TYPE_CHECKING:
+    from ..coordinator import TadoDataUpdateCoordinator
+
+_CONFIG_KEY = "ac_power_feedback"
+_STABLE_SECONDS = 5
+_NO_SENSOR = "none"
+
+
+@dataclass(frozen=True)
+class AcPowerSettings:
+    """Per-zone sensor, hysteresis thresholds and confirmation timeout."""
+
+    sensor: str = _NO_SENSOR
+    off_watts: float = 8
+    on_watts: float = 18
+    timeout: float = 120
+
+
+@dataclass
+class _Attempt:
+    target: bool
+    sent_at: datetime
+    accepted: bool = False
+
+
+def _watts(state: State | None) -> float | None:
+    if state is None:
+        return None
+    unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+    if unit not in PowerConverter.VALID_UNITS:
+        return None
+    try:
+        value = float(state.state)
+    except ValueError:
+        return None
+    if not isfinite(value) or value < 0:
+        return None
+    return PowerConverter.convert(value, unit, UnitOfPower.WATT)
+
+
+class _ZoneFeedback:
+    """Track settled meter readings and the latest outgoing power attempt."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        settings: AcPowerSettings,
+        notify: Callable[[], None],
+    ) -> None:
+        self._hass = hass
+        self._settings = settings
+        self._notify = notify
+        self._attempt: _Attempt | None = None
+        self._cancel_timeout: Callable[[], None] | None = None
+        self._cancel_candidate: Callable[[], None] | None = None
+        self._candidate: bool | None = None
+        self.target: bool | None = None
+        self.status: str | None = None
+        self.observed = self._classify(_watts(hass.states.get(settings.sensor)))
+        self._unsubscribers = [
+            async_track_state_change_event(hass, settings.sensor, self._sample),
+            async_track_state_report_event(hass, settings.sensor, self._sample),
+        ]
+
+    def _classify(self, watts: float | None) -> bool | None:
+        if watts is None:
+            return None
+        if watts <= self._settings.off_watts:
+            return False
+        if watts >= self._settings.on_watts:
+            return True
+        return None
+
+    @callback
+    def _sample(self, _event: Any) -> None:
+        state = self._hass.states.get(self._settings.sensor)
+        watts = _watts(state)
+        power = self._classify(watts)
+        if watts is None:
+            self._clear_candidate()
+            if self.observed is not None:
+                self.observed = None
+                self._notify()
+        elif power is None or power is self.observed:
+            self._clear_candidate()
+            self._confirm_from(state)
+        elif power is not self._candidate:
+            self._clear_candidate()
+            self._candidate = power
+            self._cancel_candidate = async_call_later(
+                self._hass, _STABLE_SECONDS, self._settle
+            )
+
+    @callback
+    def _settle(self, _now: datetime) -> None:
+        state = self._hass.states.get(self._settings.sensor)
+        power = self._candidate
+        self._candidate = None
+        self._cancel_candidate = None
+        if power is not None and self._classify(_watts(state)) is power:
+            self.observed = power
+            if not self._confirm_from(state):
+                self._notify()
+
+    def _clear_candidate(self) -> None:
+        if self._cancel_candidate is not None:
+            self._cancel_candidate()
+            self._cancel_candidate = None
+        self._candidate = None
+
+    def begin(self, target: bool) -> _Attempt | None:
+        # Overlays for temperature and fan also carry ON. A running unit
+        # only needs power confirmation if an OFF is already in flight.
+        if (
+            target
+            and self.observed is True
+            and (self._attempt is None or self._attempt.target is True)
+        ):
+            return None
+        self._clear_attempt()
+        self._attempt = attempt = _Attempt(target, dt_util.utcnow())
+        self.target = target
+        self.status = "pending"
+        self._notify()
+        return attempt
+
+    def finish(self, attempt: _Attempt, *, accepted: bool) -> None:
+        if self._attempt is not attempt:
+            return
+        if not accepted:
+            self._complete("api_error")
+            return
+        attempt.accepted = True
+        if not self._confirm_from(self._hass.states.get(self._settings.sensor)):
+            self._cancel_timeout = async_call_later(
+                self._hass, self._settings.timeout, self._expire
+            )
+
+    def _confirm_from(self, state: State | None) -> bool:
+        attempt = self._attempt
+        if (
+            attempt is None
+            or not attempt.accepted
+            or state is None
+            or state.last_reported <= attempt.sent_at
+            or self.observed is not attempt.target
+            or self._classify(_watts(state)) is not attempt.target
+        ):
+            return False
+        self._complete("confirmed")
+        return True
+
+    @callback
+    def _expire(self, _now: datetime) -> None:
+        self._cancel_timeout = None
+        self._complete("unconfirmed")
+
+    def _complete(self, status: str) -> None:
+        self._clear_attempt()
+        self.status = status
+        self._notify()
+
+    def _clear_attempt(self) -> None:
+        if self._cancel_timeout is not None:
+            self._cancel_timeout()
+            self._cancel_timeout = None
+        self._attempt = None
+
+    def close(self) -> None:
+        self._clear_candidate()
+        self._clear_attempt()
+        for unsubscribe in self._unsubscribers:
+            unsubscribe()
+
+
+class AcPowerFeedback:
+    """Manage opt-in Classic AC feedback without dispatching any commands."""
+
+    def __init__(self, coordinator: TadoDataUpdateCoordinator) -> None:
+        self._coordinator = coordinator
+        self._hass = coordinator.hass
+        self._zones: dict[int, _ZoneFeedback] = {}
+
+    def start(self) -> None:
+        """Subscribe sensors already configured for this home."""
+        for zone_id in self._stored():
+            self._watch(int(zone_id), self.settings(int(zone_id)))
+
+    def shutdown(self) -> None:
+        """Remove all listeners and pending confirmations."""
+        for zone in self._zones.values():
+            zone.close()
+        self._zones.clear()
+
+    def _stored(self) -> dict[str, Any]:
+        zones: dict[str, Any] = self._coordinator.config_entry.data.get(_CONFIG_KEY, {})
+        return zones
+
+    def settings(self, zone_id: int) -> AcPowerSettings:
+        """Read the saved options or their defaults."""
+        return AcPowerSettings(**self._stored().get(str(zone_id), {}))
+
+    def sensor_options(self, zone_id: int) -> list[str]:
+        """Offer HA power sensors, retaining an unavailable selection."""
+        sensors = {
+            state.entity_id
+            for state in self._hass.states.async_all("sensor")
+            if state.attributes.get(ATTR_DEVICE_CLASS) == SensorDeviceClass.POWER
+        }
+        sensors.add(self.settings(zone_id).sensor)
+        return [_NO_SENSOR, *sorted(sensors - {_NO_SENSOR})]
+
+    async def async_configure(self, zone_id: int, **changes: Any) -> None:
+        """Validate and persist feedback settings for a single zone."""
+        settings = replace(self.settings(zone_id), **changes)
+        if settings.off_watts >= settings.on_watts:
+            raise ServiceValidationError(
+                "AC standby threshold must be below the running threshold"
+            )
+        if "sensor" in changes and settings.sensor not in self.sensor_options(zone_id):
+            raise ServiceValidationError("Select a Home Assistant power sensor")
+        entry = self._coordinator.config_entry
+        zones = {**self._stored(), str(zone_id): asdict(settings)}
+        self._hass.config_entries.async_update_entry(
+            entry, data={**entry.data, _CONFIG_KEY: zones}
+        )
+        self._watch(zone_id, settings)
+        self._coordinator.async_update_listeners()
+
+    def _watch(self, zone_id: int, settings: AcPowerSettings) -> None:
+        if previous := self._zones.pop(zone_id, None):
+            previous.close()
+        if settings.sensor != _NO_SENSOR:
+            self._zones[zone_id] = _ZoneFeedback(
+                self._hass, settings, self._coordinator.async_update_listeners
+            )
+
+    def observed(self, zone_id: int) -> bool | None:
+        """Return the metered power state, or None when it is unknown."""
+        zone = self._zones.get(zone_id)
+        return zone.observed if zone else None
+
+    def attributes(self, zone_id: int) -> dict[str, str | None]:
+        """Expose measured power and confirmation for opted-in zones."""
+        if not (zone := self._zones.get(zone_id)):
+            return {}
+        return {
+            "observed_power": _as_power(zone.observed),
+            "power_command_target": _as_power(zone.target),
+            "power_command_confirmation": zone.status,
+        }
+
+    def begin_overlays(self, overlays: list[dict[str, Any]]) -> dict[int, _Attempt]:
+        """Record the start of each relevant Classic overlay write."""
+        attempts: dict[int, _Attempt] = {}
+        if not self._zones:
+            return attempts
+        for overlay in overlays:
+            zone_id = overlay["room"]
+            if not (zone := self._zones.get(zone_id)):
+                continue
+            setting = overlay["overlay"]["setting"]
+            if setting.get("type") != ZONE_TYPE_AIR_CONDITIONING:
+                continue
+            power = setting.get("power")
+            if power in (POWER_ON, POWER_OFF) and (
+                attempt := zone.begin(power == POWER_ON)
+            ):
+                attempts[zone_id] = attempt
+        return attempts
+
+    def finish_overlays(self, attempts: dict[int, _Attempt], *, accepted: bool) -> None:
+        """Start confirmation after API acceptance, or record rejection."""
+        for zone_id, attempt in attempts.items():
+            if zone := self._zones.get(zone_id):
+                zone.finish(attempt, accepted=accepted)
+
+
+def _as_power(value: bool | None) -> str | None:
+    if value is None:
+        return None
+    return "on" if value else "off"
