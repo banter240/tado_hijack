@@ -535,6 +535,16 @@ Changes take effect immediately — no integration reload required.
 
 <br>
 
+### Power feedback for Classic air conditioners
+
+Set **AC Power Sensor** on an air-conditioning zone to a Home Assistant power sensor that measures only that unit. Set **AC Standby Threshold** at or above its standby draw and **AC Running Threshold** at or below its lowest running draw, including fan-only operation and pauses in compressor activity. The running threshold must be higher than the standby threshold. Readings between the two keep the previous observation. A new power state must stay on its side of the threshold for five seconds; a reading present at startup settles the same way.
+
+The climate follows stable measured power when an original remote turns the unit on or off. A wattage reading cannot tell the mode, target temperature, or fan setting. Those values continue to come from Tado. The observation is local to Home Assistant and does not change the Tado app or send any IR.
+
+After Tado accepts a power-changing overlay, a fresh, stable meter reading confirms the requested power. **AC Power Confirmation Timeout** sets how long to wait. Allow for the reporting interval, startup delay, and fan run-down time. A command for a direction the meter already reports starts no confirmation, unless the opposite direction is in flight. The climate attributes `observed_power`, `power_command_target`, and `power_command_confirmation` expose the physical observation and the latest command result. Confirmation can be `pending`, `confirmed`, `unconfirmed`, or `api_error`. This feature sends no retries, including for units with a single IR power toggle.
+
+<br>
+
 ### Offline TRV recovery (HomeKit and Matter)
 
 <br>

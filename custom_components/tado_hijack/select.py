@@ -5,17 +5,23 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from homeassistant.components.select import SelectEntity
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import (
+    async_track_state_added_domain,
+    async_track_state_removed_domain,
+)
 
 from .const import (
     CONF_ZONE_HUMIDITY_ENTITIES,
     CONF_ZONE_TEMP_ENTITIES,
+    GEN_CLASSIC,
     WINDOW_CONTACT_DEVICE_CLASSES,
     WINDOW_MODE_OPTIONS,
     WINDOW_SENSOR_MULTIPLE,
     WINDOW_SENSOR_NONE,
+    ZONE_TYPE_AIR_CONDITIONING,
 )
 from .entity import TadoGenericEntityMixin, TadoHomeEntity, TadoZoneEntity
 from .helpers.discovery import yield_zones
@@ -104,6 +110,15 @@ async def async_setup_entry(
                 TadoZoneWindowModeSelect(coordinator, zone.id, zone.name),
             )
         )
+        dummy = coordinator.dummy_handler
+        if (
+            coordinator.generation == GEN_CLASSIC
+            and zone.type == ZONE_TYPE_AIR_CONDITIONING
+            and not (dummy is not None and dummy.is_dummy_zone(zone.id))
+        ):
+            source_entities.append(
+                TadoAcPowerSourceSelect(coordinator, zone.id, zone.name)
+            )
     if source_entities:
         async_add_entities(source_entities)
     coordinator.local_proxy.register("select", async_add_entities)
@@ -203,6 +218,54 @@ class TadoGenericZoneSelect(TadoZoneEntity, TadoGenericEntityMixin, SelectEntity
             return
 
         await self._async_select_option(api_value)
+        self.async_write_ha_state()
+
+
+class TadoAcPowerSourceSelect(TadoZoneEntity, SelectEntity):
+    """Choose the local power meter that observes a Classic AC zone."""
+
+    _attr_icon = "mdi:flash"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(
+        self, coordinator: TadoDataUpdateCoordinator, zone_id: int, zone_name: str
+    ) -> None:
+        """Initialize the power sensor select."""
+        super().__init__(coordinator, "ac_power_sensor", zone_id, zone_name)
+        self._attr_unique_id = (
+            f"{coordinator.config_entry.entry_id}_ac_power_sensor_{zone_id}"
+        )
+
+    async def async_added_to_hass(self) -> None:
+        """Republish options when power sensors appear or disappear."""
+        await super().async_added_to_hass()
+        for track in (
+            async_track_state_added_domain,
+            async_track_state_removed_domain,
+        ):
+            self.async_on_remove(
+                track(self.hass, "sensor", self._handle_sensor_registry_change)
+            )
+
+    @callback
+    def _handle_sensor_registry_change(self, _event: Event[Any]) -> None:
+        self.async_write_ha_state()
+
+    @property
+    def options(self) -> list[str]:
+        """Power sensors that can drive feedback, plus the current selection."""
+        return self.coordinator.ac_power_feedback.sensor_options(self._zone_id)
+
+    @property
+    def current_option(self) -> str:
+        """Configured sensor, including one that is currently unavailable."""
+        return self.coordinator.ac_power_feedback.settings(self._zone_id).sensor
+
+    async def async_select_option(self, option: str) -> None:
+        """Link or clear the meter for this zone."""
+        await self.coordinator.ac_power_feedback.async_configure(
+            self._zone_id, sensor=option
+        )
         self.async_write_ha_state()
 
 

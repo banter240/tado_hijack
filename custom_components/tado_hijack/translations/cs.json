@@ -419,6 +419,15 @@
       "open_window_timeout": {
         "name": "Časový limit otevřeného okna"
       },
+      "ac_power_off_watts": {
+        "name": "Příkon vypnuté klimatizace"
+      },
+      "ac_power_on_watts": {
+        "name": "Příkon zapnuté klimatizace"
+      },
+      "ac_power_timeout": {
+        "name": "Časový limit potvrzení stavu klimatizace"
+      },
       "window_open_delay": {
         "name": "Zpoždění otevření okna"
       },
@@ -489,6 +498,12 @@
           "low": "Nízká",
           "middle": "Střední",
           "high": "Vysoká"
+        }
+      },
+      "ac_power_sensor": {
+        "name": "Snímač příkonu klimatizace",
+        "state": {
+          "none": "Žádný"
         }
       },
       "vertical_swing": {

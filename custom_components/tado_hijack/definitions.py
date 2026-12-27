@@ -7,7 +7,7 @@ from typing import Any, Final, cast
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
-from homeassistant.const import UnitOfTemperature, UnitOfTime
+from homeassistant.const import UnitOfPower, UnitOfTemperature, UnitOfTime
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.util import dt as dt_util
 
@@ -119,6 +119,11 @@ from .const import (
     ZONE_TYPE_AIR_CONDITIONING,
     ZONE_TYPE_HEATING,
     ZONE_TYPE_HOT_WATER,
+)
+from .helpers.ac_power_feedback import (
+    MAX_POWER_WATTS,
+    MAX_TIMEOUT_S,
+    MIN_TIMEOUT_S,
 )
 from .helpers.offset_calibrate import OFFSET_CAL_INHERIT, OFFSET_CAL_OPTIONS
 from .helpers.parsers import get_ac_capabilities
@@ -866,6 +871,29 @@ def _not_dummy_zone(coordinator: Any, zone_id: int) -> bool:
     """Real rooms only. A dummy zone has no window contacts."""
     dummy = coordinator.dummy_handler
     return not (dummy and dummy.is_dummy_zone(zone_id))
+
+
+def _ac_power_number(
+    setting: str, maximum: float, unit: str, *, minimum: float = 0
+) -> TadoEntityDefinition:
+    """Zone number bound to one AC power feedback option."""
+    return create_zone_number(
+        key=f"ac_power_{setting}",
+        value_fn=lambda c, zid, setting=setting: getattr(
+            c.ac_power_feedback.settings(zid), setting
+        ),
+        set_fn=lambda c, zid, value, setting=setting: (
+            c.ac_power_feedback.async_configure(zid, **{setting: value})
+        ),
+        min_value=minimum,
+        max_value=maximum,
+        step=1,
+        unit=unit,
+        entity_category=EntityCategory.CONFIG,
+        supported_zone_types={ZONE_TYPE_AIR_CONDITIONING},
+        supported_generations={GEN_CLASSIC},
+        is_supported_fn=_not_dummy_zone,
+    )
 
 
 def _window_delay_number(key: str, conf_key: str) -> TadoEntityDefinition:
@@ -2086,6 +2114,11 @@ ENTITY_DEFINITIONS: Final[list[TadoEntityDefinition]] = [
     ),
     _window_delay_number("window_open_delay", CONF_ZONE_WINDOW_OPEN_DELAY_S),
     _window_delay_number("window_close_delay", CONF_ZONE_WINDOW_CLOSE_DELAY_S),
+    _ac_power_number("off_watts", MAX_POWER_WATTS, UnitOfPower.WATT),
+    _ac_power_number("on_watts", MAX_POWER_WATTS, UnitOfPower.WATT, minimum=1),
+    _ac_power_number(
+        "timeout", MAX_TIMEOUT_S, UnitOfTime.SECONDS, minimum=MIN_TIMEOUT_S
+    ),
     create_zone_switch(
         key="window_resume_schedule",
         value_fn=lambda c, zid: c.window_controller.zone_resumes_schedule(zid),

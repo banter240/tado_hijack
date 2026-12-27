@@ -398,6 +398,41 @@ class TadoAirConditioning(TadoClimateEntity):
         self._store_last_state("vertical_swing", "OFF")
         self._store_last_state("horizontal_swing", "OFF")
 
+    @property
+    def _observed_power(self) -> bool | None:
+        """Metered AC power state, None when no meter is linked."""
+        return self.tado_coordinator.ac_power_feedback.observed(self._zone_id)
+
+    @property
+    def hvac_mode(self) -> HVACMode:
+        """Show physical power when a linked meter has a settled reading."""
+        observed = self._observed_power
+        if observed is False:
+            return HVACMode.OFF
+        reported = super().hvac_mode
+        if observed is True and reported == HVACMode.OFF:
+            return self._get_active_hvac_mode()
+        return reported
+
+    @property
+    def hvac_action(self) -> HVACAction:
+        """Treat a metered-on unit with no reported activity as idle."""
+        observed = self._observed_power
+        if observed is False:
+            return HVACAction.OFF
+        reported = super().hvac_action
+        if observed is True and reported == HVACAction.OFF:
+            return HVACAction.IDLE
+        return reported
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose power feedback next to the cloud state."""
+        return {
+            **super().extra_state_attributes,
+            **self.tado_coordinator.ac_power_feedback.attributes(self._zone_id),
+        }
+
     def _get_active_hvac_mode(self) -> HVACMode:
         """Return hvac mode when power is ON based on current state."""
         if (

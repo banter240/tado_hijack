@@ -419,6 +419,15 @@
       "open_window_timeout": {
         "name": "Open Window Timeout"
       },
+      "ac_power_off_watts": {
+        "name": "AC Standby Threshold"
+      },
+      "ac_power_on_watts": {
+        "name": "AC Running Threshold"
+      },
+      "ac_power_timeout": {
+        "name": "AC Power Confirmation Timeout"
+      },
       "window_open_delay": {
         "name": "Window Open Delay"
       },
@@ -489,6 +498,12 @@
           "low": "Low",
           "middle": "Middle",
           "high": "High"
+        }
+      },
+      "ac_power_sensor": {
+        "name": "AC Power Sensor",
+        "state": {
+          "none": "None"
         }
       },
       "vertical_swing": {

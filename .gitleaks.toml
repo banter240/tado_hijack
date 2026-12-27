@@ -37,6 +37,9 @@
           '_last_capabilities_poll',
           'POISON-AUTHKEY',
           '_POISON_KEY',
+          '_cancel_timeout',
+          'power_command_target',
+          'power_command_confirmation',
       ]
 
     [[rules.allowlists]]

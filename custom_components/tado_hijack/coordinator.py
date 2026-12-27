@@ -116,6 +116,7 @@ from .helpers.ac_overlay import (
     pick_cap_value,
     resolve_ac_attr,
 )
+from .helpers.ac_power_feedback import AcPowerFeedback
 from .helpers.action_provider_base import TadoActionProvider
 from .helpers.api_manager import TadoApiManager
 from .helpers.auth_manager import AuthManager
@@ -400,6 +401,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
         self.optimistic = OptimisticManager()
         self.entity_resolver = EntityResolver(self)
         self.event_handler = TadoEventHandler(self)
+        self.ac_power_feedback = AcPowerFeedback(self)
         self.window_controller: WindowController = WindowController(self)
         self._window_controller_started = False
         self.availability_tracker = AvailabilityTracker(self)
@@ -451,6 +453,8 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
 
     async def async_setup(self) -> None:
         """Set up coordinator and load persistent state."""
+        if self.generation == GEN_CLASSIC:
+            self.ac_power_feedback.start()
         await self.cloud_open_window.async_restore()
         tracker_data = await self.storage.async_get("reset_tracker")
         if tracker_data:
@@ -1205,6 +1209,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
             self._offset_cal_threshold_retry = None
         self._cancel_interval_cal_hold()
         self.hot_water_duration.shutdown()
+        self.ac_power_feedback.shutdown()
         self.window_controller.shutdown()
         self.linked_resume.shutdown()
         self.cloud_open_window.shutdown()

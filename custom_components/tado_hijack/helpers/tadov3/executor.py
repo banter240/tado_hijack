@@ -232,7 +232,7 @@ class TadoV3Executor(TadoExecutorBase):
                 overlay_zone_ids = [ov["room"] for ov in real_overlays]
                 await self._safe_execute(
                     "bulk_overlay",
-                    self.client.set_all_zones_overlay(real_overlays),
+                    self._send_overlays(real_overlays),
                     rollback_fn=self._create_zones_rollback(
                         overlay_zone_ids, rollback_zones
                     ),
@@ -241,6 +241,18 @@ class TadoV3Executor(TadoExecutorBase):
 
         if hw_resumes:
             await self._execute_hw_resumes(hw_resumes, rollback_zones)
+
+    async def _send_overlays(self, overlays: list[dict[str, Any]]) -> None:
+        """Track a Classic AC power change from dispatch to API acceptance."""
+        feedback = self.coordinator.ac_power_feedback
+        attempts = feedback.begin_overlays(overlays)
+        try:
+            await self.client.set_all_zones_overlay(overlays)
+        except BaseException:
+            # Cancellation included: the attempt must not stay pending forever.
+            feedback.finish_overlays(attempts, accepted=False)
+            raise
+        feedback.finish_overlays(attempts, accepted=True)
 
     def _group_zone_actions(
         self, zones: dict[int, dict[str, Any] | None]
