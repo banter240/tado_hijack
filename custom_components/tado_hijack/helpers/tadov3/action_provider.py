@@ -302,7 +302,6 @@ class TadoV3ActionProvider(TadoActionProvider):
                 ),
                 getattr(mode_caps, cap_name, None),
                 prefer_off=True,
-                include_without_caps=True,
             )
         return fields
 

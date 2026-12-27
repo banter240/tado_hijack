@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from homeassistant.util import dt as dt_util
 from tadoasync import Tado, TadoConnectionError
-from tadoasync.models import Capabilities, TemperatureOffset
+from tadoasync.models import TemperatureOffset
 
 from .models_unified import UnifiedDataProvider, UnifiedTadoData
 
@@ -42,8 +42,12 @@ from ..lib.bridge_wiring_api import (
     TadoBridgeWiringApi,
 )
 from ..models import CommandType, TadoData
+from .classic_capabilities import (
+    dump_classic_capabilities,
+    load_classic_capabilities,
+    needs_swing_capabilities_refresh,
+)
 from .logging_utils import get_redacted_logger, partial_serial, warn_unknown_enum
-from .model_aliases import with_api_aliases
 from .zone_utils import get_zone_type
 
 _LOGGER = get_redacted_logger(__name__)
@@ -1042,7 +1046,7 @@ class TadoDataManager:
             to_dict = getattr(caps, "to_dict", None)
             if not callable(to_dict):
                 continue
-            dumped[str(zone_id)] = with_api_aliases(to_dict(), Capabilities)
+            dumped[str(zone_id)] = dump_classic_capabilities(caps)
         return {
             "fetched_at": self._capabilities_fetched_at,
             "zones": dumped,
@@ -1060,8 +1064,10 @@ class TadoDataManager:
         for key, payload in raw.items():
             if not isinstance(payload, dict):
                 continue
+            if needs_swing_capabilities_refresh(payload):
+                continue  # Refetch old AC records once; missing swing was ambiguous.
             try:
-                caps = Capabilities.from_dict(with_api_aliases(payload, Capabilities))
+                caps = load_classic_capabilities(payload)
             except TypeError, ValueError, KeyError, AttributeError:
                 _LOGGER.debug("Skipping stored capabilities for zone %s", key)
                 continue

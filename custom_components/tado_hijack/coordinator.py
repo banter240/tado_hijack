@@ -2946,28 +2946,21 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
     def _build_ac_swing_fields(
         self, zone_id: int, mode_caps: Any, setting: Any
     ) -> dict[str, Any]:
-        """Return swing fields for an AC overlay.
-
-        Prefers axis swing (verticalSwing/horizontalSwing) when exposed by capabilities.
-        Falls back to single-toggle swing - last cached value or "OFF" -
-        because tadoasync does not parse single-toggle swing from mode capabilities.
-        """
+        """Return the swing fields declared for the selected AC mode."""
         fields: dict[str, Any] = {}
-        has_axis_swing = False
         for cap_attr, api_key, state_attr in (
             ("vertical_swing", "verticalSwing", "vertical_swing"),
             ("horizontal_swing", "horizontalSwing", "horizontal_swing"),
         ):
             if swing_caps := getattr(mode_caps, cap_attr, None):
-                has_axis_swing = True
                 current = resolve_ac_attr(self.optimistic, zone_id, setting, state_attr)
                 fields[api_key] = pick_cap_value(current, swing_caps, prefer_off=True)
 
-        if not has_axis_swing:
+        if not fields and (swing_caps := getattr(mode_caps, "swing", None)):
             swing_val = resolve_ac_attr(
                 self.optimistic, zone_id, setting, "swing"
             ) or self._last_ac_swing.get(zone_id)
-            fields["swing"] = str(swing_val).upper() if swing_val else "OFF"
+            fields["swing"] = pick_cap_value(swing_val, swing_caps, prefer_off=True)
 
         return fields
 
