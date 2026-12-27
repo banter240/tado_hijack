@@ -8,6 +8,7 @@ from ...const import BOOST_MODE_TEMP, OVERLAY_MANUAL, POWER_OFF, POWER_ON
 from ...models import CommandType, TadoCommand
 from ..ac_overlay import (
     FAN_LEVEL_ALIASES,
+    ac_swing_capabilities,
     apply_capped_attr,
     pick_cap_value,
     resolve_ac_attr,
@@ -284,10 +285,11 @@ class TadoV3ActionProvider(TadoActionProvider):
         fields: dict[str, str] = {}
         setting = getattr(state, "setting", None)
         optimistic = self.coordinator.optimistic
-        for cap_name, api_key, attr_name in (
-            ("vertical_swing", "verticalSwing", "vertical_swing"),
-            ("horizontal_swing", "horizontalSwing", "horizontal_swing"),
-            ("swing", "swing", "swing"),
+        caps = ac_swing_capabilities(mode_caps)
+        for attr_name, api_key in (
+            ("vertical_swing", "verticalSwing"),
+            ("horizontal_swing", "horizontalSwing"),
+            ("swing", "swing"),
         ):
             apply_capped_attr(
                 fields,
@@ -300,7 +302,7 @@ class TadoV3ActionProvider(TadoActionProvider):
                     requested_key=key,
                     requested_value=value,
                 ),
-                getattr(mode_caps, cap_name, None),
+                caps.get(attr_name),
                 prefer_off=True,
             )
         return fields

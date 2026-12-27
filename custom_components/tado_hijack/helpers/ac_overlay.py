@@ -53,6 +53,20 @@ def pick_cap_value(
     return str(cap_values[0]).upper()
 
 
+def ac_swing_capabilities(mode_caps: Any) -> dict[str, list[str]]:
+    """Prefer independent axes when the selected mode advertises them."""
+    axes = {
+        attr: values
+        for attr in ("vertical_swing", "horizontal_swing")
+        if (values := getattr(mode_caps, attr, None))
+    }
+    if axes:
+        return axes
+    if swing := getattr(mode_caps, "swing", None):
+        return {"swing": swing}
+    return {}
+
+
 def apply_capped_attr(
     fields: dict[str, str],
     api_key: str,

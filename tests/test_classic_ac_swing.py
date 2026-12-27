@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
+import asyncio
+from types import MethodType, SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
+from custom_components.tado_hijack.climate_entity import TadoAirConditioning
 from custom_components.tado_hijack.coordinator import TadoDataUpdateCoordinator
 from custom_components.tado_hijack.helpers.classic_capabilities import (
     dump_classic_capabilities,
@@ -92,3 +95,69 @@ def test_legacy_cache_refetches_ac_only() -> None:
     }
     assert TadoDataManager.restore_capabilities_cache(cache, stored) == 1
     assert cache.capabilities_cache.keys() == {2}
+
+
+def test_legacy_swing_selection_targets_single_swing_field() -> None:
+    caps = load_classic_capabilities(
+        {"type": "AIR_CONDITIONING", "COOL": {"swing": ["OFF", "ON"]}}
+    )
+    setter = AsyncMock()
+    climate = SimpleNamespace(
+        _zone_id=1,
+        _get_mode_swing_capabilities=lambda value: {"swing": value.cool.swing},
+        tado_coordinator=SimpleNamespace(
+            async_get_capabilities=AsyncMock(return_value=caps),
+            async_set_ac_setting=setter,
+        ),
+    )
+    asyncio.run(TadoAirConditioning.async_set_swing_mode(climate, "ON"))
+    setter.assert_awaited_once_with(1, "swing", "ON")
+
+    provider = SimpleNamespace(coordinator=SimpleNamespace(optimistic=None))
+    state = SimpleNamespace(setting=SimpleNamespace(swing="OFF"))
+    assert TadoV3ActionProvider._build_ac_swing_settings(
+        provider, caps.cool, "swing", "ON", state, 1
+    ) == {"swing": "ON"}
+
+
+def test_mixed_capabilities_send_only_independent_axes() -> None:
+    caps = load_classic_capabilities(
+        {
+            "type": "AIR_CONDITIONING",
+            "COOL": {"swing": ["OFF", "ON"], "verticalSwing": ["OFF", "AUTO"]},
+        }
+    )
+    provider = SimpleNamespace(coordinator=SimpleNamespace(optimistic=None))
+    assert TadoV3ActionProvider._build_ac_swing_settings(
+        provider, caps.cool, "vertical_swing", "AUTO", None, 1
+    ) == {"verticalSwing": "AUTO"}
+
+
+def test_transient_capability_error_is_retried_after_cooldown() -> None:
+    caps = load_classic_capabilities(
+        {"type": "AIR_CONDITIONING", "COOL": {"swing": ["OFF", "ON"]}}
+    )
+    fetch = AsyncMock(side_effect=[TimeoutError(), caps])
+    manager = SimpleNamespace(
+        capabilities_cache={},
+        _capability_locks={},
+        _capability_retry_after={},
+        provider=SimpleNamespace(async_fetch_capabilities=fetch),
+        coordinator=SimpleNamespace(generation="v3", _save_capabilities_cache=Mock()),
+    )
+    manager._fetch_capabilities = MethodType(
+        TadoDataManager._fetch_capabilities, manager
+    )
+    manager._capabilities_need_fetch = MethodType(
+        TadoDataManager._capabilities_need_fetch, manager
+    )
+
+    async def check() -> None:
+        assert await TadoDataManager.async_get_capabilities(manager, 1) is None
+        assert await TadoDataManager.async_get_capabilities(manager, 1) is None
+        assert fetch.await_count == 1
+        manager._capability_retry_after[1] = 0
+        assert await TadoDataManager.async_get_capabilities(manager, 1) is caps
+        assert fetch.await_count == 2
+
+    asyncio.run(check())

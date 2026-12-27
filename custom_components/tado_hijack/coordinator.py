@@ -111,7 +111,7 @@ from .const import (
 )
 from .dummy.dummy_handler import TadoDummyHandler  # [DUMMY_HOOK]
 from .exceptions import TadoOfflineError, TadoRateLimitError
-from .helpers.ac_overlay import pick_cap_value, resolve_ac_attr
+from .helpers.ac_overlay import ac_swing_capabilities, pick_cap_value, resolve_ac_attr
 from .helpers.action_provider_base import TadoActionProvider
 from .helpers.api_manager import TadoApiManager
 from .helpers.auth_manager import AuthManager
@@ -2948,20 +2948,17 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
     ) -> dict[str, Any]:
         """Return the swing fields declared for the selected AC mode."""
         fields: dict[str, Any] = {}
-        for cap_attr, api_key, state_attr in (
-            ("vertical_swing", "verticalSwing", "vertical_swing"),
-            ("horizontal_swing", "horizontalSwing", "horizontal_swing"),
+        caps = ac_swing_capabilities(mode_caps)
+        for attr, api_key in (
+            ("vertical_swing", "verticalSwing"),
+            ("horizontal_swing", "horizontalSwing"),
+            ("swing", "swing"),
         ):
-            if swing_caps := getattr(mode_caps, cap_attr, None):
-                current = resolve_ac_attr(self.optimistic, zone_id, setting, state_attr)
+            if swing_caps := caps.get(attr):
+                current = resolve_ac_attr(self.optimistic, zone_id, setting, attr)
+                if attr == "swing" and current is None:
+                    current = self._last_ac_swing.get(zone_id)
                 fields[api_key] = pick_cap_value(current, swing_caps, prefer_off=True)
-
-        if not fields and (swing_caps := getattr(mode_caps, "swing", None)):
-            swing_val = resolve_ac_attr(
-                self.optimistic, zone_id, setting, "swing"
-            ) or self._last_ac_swing.get(zone_id)
-            fields["swing"] = pick_cap_value(swing_val, swing_caps, prefer_off=True)
-
         return fields
 
     @staticmethod

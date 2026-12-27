@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
 
 from homeassistant.util import dt as dt_util
-from tadoasync import Tado, TadoConnectionError
+from tadoasync import Tado, TadoConnectionError, TadoServerError
 from tadoasync.models import TemperatureOffset
 
 from .models_unified import UnifiedDataProvider, UnifiedTadoData
@@ -35,7 +35,7 @@ from ..const import (
     SLOW_POLL_CYCLE_S,
     ZONE_TYPE_HEATING,
 )
-from ..exceptions import TadoCommunicationError, TadoCredentialError
+from ..exceptions import TadoCommunicationError, TadoCredentialError, TadoRateLimitError
 from ..lib.bridge_wiring_api import (
     KNOWN_THERM_INTERFACE_TYPES,
     BridgeWiringState,
@@ -55,6 +55,7 @@ _LOGGER = get_redacted_logger(__name__)
 # Tolerance for polling intervals to handle scheduler jitter (5% of interval, max 10s)
 _JITTER_TOLERANCE_FACTOR = 0.05
 _MAX_JITTER_TOLERANCE_S = 10.0
+_CAPABILITIES_RETRY_DELAY_S = 60
 
 
 def _driver_number(raw: object) -> int | None:
@@ -170,6 +171,7 @@ class TadoDataManager:
         self.timetable_cache: dict[int, dict[str, Any]] = {}
         self.schedule_blocks_cache: dict[int, dict[str, Any]] = {}
         self._capability_locks: dict[int, asyncio.Lock] = {}
+        self._capability_retry_after: dict[int, float] = {}
         self._last_slow_poll: float = 0
         self._last_offset_poll: float = 0
         self._last_away_poll: float = 0
@@ -370,9 +372,10 @@ class TadoDataManager:
 
     def _capabilities_missing_zone_ids(self) -> list[int]:
         """Classic zones that have no stored capabilities yet."""
-        cached = self.capabilities_cache
         return [
-            zone_id for zone_id in self._capability_zone_ids() if zone_id not in cached
+            zone_id
+            for zone_id in self._capability_zone_ids()
+            if self._capabilities_need_fetch(zone_id)
         ]
 
     def _capabilities_interval_s(self) -> float:
@@ -970,6 +973,7 @@ class TadoDataManager:
             caps = await self.provider.async_fetch_capabilities(zone_id)
             if caps:
                 self.capabilities_cache[zone_id] = caps
+                self._capability_retry_after.pop(zone_id, None)
                 if persist:
                     self.coordinator._save_capabilities_cache()
         except Exception as e:
@@ -978,7 +982,21 @@ class TadoDataManager:
                 zone_id,
                 type(e).__name__,
             )
-            self.capabilities_cache[zone_id] = None  # Cache failure, no retry
+            self.capabilities_cache[zone_id] = None
+            if isinstance(
+                e,
+                (
+                    TadoConnectionError,
+                    TadoServerError,
+                    TadoCommunicationError,
+                    TadoRateLimitError,
+                    TimeoutError,
+                ),
+            ):
+                delay = max(_CAPABILITIES_RETRY_DELAY_S, getattr(e, "retry_after", 0))
+                self._capability_retry_after[zone_id] = time.monotonic() + delay
+            else:
+                self._capability_retry_after.pop(zone_id, None)
 
     async def _refresh_capabilities(self) -> None:
         """GET missing capabilities, or every zone once the configured interval elapsed."""
@@ -1023,16 +1041,19 @@ class TadoDataManager:
         if self.coordinator.generation == GEN_X:
             return None
 
-        if zone_id not in self.capabilities_cache:
+        if self._capabilities_need_fetch(zone_id):
             if zone_id not in self._capability_locks:
                 self._capability_locks[zone_id] = asyncio.Lock()
             async with self._capability_locks[zone_id]:
-                if zone_id in self.capabilities_cache:
-                    return self.capabilities_cache[zone_id]
-
-                await self._fetch_capabilities(zone_id)
+                if self._capabilities_need_fetch(zone_id):
+                    await self._fetch_capabilities(zone_id)
 
         return self.capabilities_cache.get(zone_id)
+
+    def _capabilities_need_fetch(self, zone_id: int) -> bool:
+        if (retry_at := self._capability_retry_after.get(zone_id)) is not None:
+            return time.monotonic() >= retry_at
+        return zone_id not in self.capabilities_cache
 
     def export_capabilities_cache(self) -> dict[str, Any]:
         """JSON-safe capabilities for storage (skip dummies and failed lookups)."""

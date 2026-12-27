@@ -74,8 +74,6 @@ def get_ac_capabilities(capabilities: Capabilities) -> dict[str, set[str]]:
                 fan_speeds.update(fan_level_attr)
             if vertical_swing_attr := getattr(ac_mode, "vertical_swing", None):
                 v_swings.update(vertical_swing_attr)
-            if swing_attr := getattr(ac_mode, "swing", None):
-                v_swings.update(swing_attr)
             if horizontal_swing_attr := getattr(ac_mode, "horizontal_swing", None):
                 h_swings.update(horizontal_swing_attr)
 
