@@ -112,9 +112,11 @@ from .const import (
 from .dummy.dummy_handler import TadoDummyHandler  # [DUMMY_HOOK]
 from .exceptions import TadoOfflineError, TadoRateLimitError
 from .helpers.ac_overlay import pick_cap_value, resolve_ac_attr
+from .helpers.action_provider_base import TadoActionProvider
 from .helpers.api_manager import TadoApiManager
 from .helpers.auth_manager import AuthManager
 from .helpers.availability_tracker import AvailabilityTracker
+from .helpers.client import TadoHijackClient
 from .helpers.cloud_open_window import CloudOpenWindowTracker
 from .helpers.data_manager import TadoDataManager, UnifiedDataProvider
 from .helpers.device_linker import get_climate_entity_id, update_serial_aliases
@@ -177,6 +179,10 @@ from .helpers.schedule import (
 )
 from .helpers.state_patcher import patch_zone_overlay, patch_zone_resume
 from .helpers.storage import TadoStorage
+from .helpers.tadov3.action_provider import TadoV3ActionProvider
+from .helpers.tadov3.mapper import TadoV3Mapper
+from .helpers.tadox.action_provider import TadoXActionProvider
+from .helpers.tadox.mapper import TadoXMapper
 from .helpers.timetable import (
     build_refresh_all_command,
     build_refresh_command,
@@ -194,6 +200,7 @@ from .helpers.utils import apply_jitter
 from .helpers.window_controller import WindowController
 from .helpers.zone_utils import get_zone_type, open_window_timeout_seconds
 from .lib.patches import get_handler
+from .lib.tadox_api import TadoXApi
 from .models import CommandType, RateLimit, TadoCommand, TadoData
 
 _LOGGER = get_redacted_logger(__name__)
@@ -254,9 +261,6 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
         self.provider: UnifiedDataProvider | None = None
 
         if self.generation == GEN_X:
-            from .helpers.tadox.mapper import TadoXMapper
-            from .lib.tadox_api import TadoXApi
-
             self.tadox_bridge = TadoXApi(client)
             self.provider = TadoXMapper(
                 self.tadox_bridge,
@@ -266,9 +270,6 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
             )
             _LOGGER.debug("Initialized Tado X mode")
         elif self.generation == GEN_CLASSIC:
-            from .helpers.client import TadoHijackClient
-            from .helpers.tadov3.mapper import TadoV3Mapper
-
             self.provider = TadoV3Mapper(cast(TadoHijackClient, client))
             _LOGGER.info(
                 "Initialized Classic mode (full_cloud=%s)", self.full_cloud_mode
@@ -407,10 +408,6 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
             hass, self, self.availability_tracker, self.recovery_queue
         )
         self._recovery_started = False
-
-        from .helpers.action_provider_base import TadoActionProvider
-        from .helpers.tadov3.action_provider import TadoV3ActionProvider
-        from .helpers.tadox.action_provider import TadoXActionProvider
 
         # Initialize action provider now that coordinator is ready
         if self.generation == GEN_X:
