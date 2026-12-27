@@ -1,3 +1,21 @@
+## [5.15.0-dev.7](https://github.com/banter240/tado_hijack/compare/v5.15.0-dev.6...v5.15.0-dev.7) (2026-12-27)
+
+### 🐛 Bug Fixes
+
+* fix(coordinator): import generation handlers at module load
+
+  The Tado X mapper was pulled in lazily inside the coordinator constructor,
+  which runs on the event loop. Its `from pydantic import ValidationError`
+  goes through pydantic's module __getattr__, and that first access imports
+  pydantic_core - Home Assistant's loop protector reports the import_module
+  call as blocking on every restart.
+
+  The mapper, its v3 twin, the action providers and the Hops API client
+  have no runtime dependency on the coordinator, so they move to module
+  level and resolve during component import in the executor.
+
+  Fixes #243
+
 ## [5.15.0-dev.6](https://github.com/banter240/tado_hijack/compare/v5.15.0-dev.5...v5.15.0-dev.6) (2026-12-23)
 
 ### ✨ New Features
