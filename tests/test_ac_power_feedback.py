@@ -18,6 +18,7 @@ from custom_components.tado_hijack.climate_entity import TadoAirConditioning
 from custom_components.tado_hijack.coordinator import TadoDataUpdateCoordinator
 from custom_components.tado_hijack.helpers import ac_power_feedback as feedback
 from custom_components.tado_hijack.helpers.tadov3.executor import TadoV3Executor
+from custom_components.tado_hijack.models import CommandType, TadoCommand
 from custom_components.tado_hijack.select import TadoAcPowerSourceSelect
 
 _SENSOR = "sensor.ac_power"
@@ -30,6 +31,7 @@ class Meter:
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, *, start: str = "0") -> None:
         self.update = Mock()
+        self.pending: dict[str, TadoCommand] = {}
         self._sample_callback: Callable[[Any], None] | None = None
         self.timers: dict[float, Callable[[datetime], None]] = {}
         self._state = self._make_state(start)
@@ -55,6 +57,7 @@ class Meter:
                     hass=self.hass,
                     config_entry=self.entry,
                     async_update_listeners=self.update,
+                    api_manager=SimpleNamespace(pending_command=self.pending.get),
                 ),
             )
         )
@@ -136,6 +139,62 @@ def test_startup_reading_waits_for_settling(
     meter.fire(5)
     assert meter.monitor.observed(_ZONE) is True
     assert meter.update.call_count == 1
+
+
+@pytest.mark.parametrize("accepted", [True, False])
+def test_cool_is_selected_while_start_is_pending_then_reverts_to_meter(
+    monkeypatch: pytest.MonkeyPatch, accepted: bool
+) -> None:
+    meter = Meter(monkeypatch)
+    meter.fire(5)
+    climate = _climate(meter.monitor)
+    monkeypatch.setattr(TadoAirConditioning, "_resolve_state", lambda _: "OFF")
+
+    overlay = _overlay("ON")
+    payload = overlay[0]["overlay"]
+    payload["setting"]["mode"] = "COOL"
+    meter.pending["zone_1"] = TadoCommand(
+        CommandType.SET_OVERLAY, zone_id=1, data=payload
+    )
+
+    assert climate.hvac_mode is HVACMode.COOL
+    assert climate.hvac_action is HVACAction.IDLE
+    assert meter.monitor.attributes(_ZONE) == {
+        "observed_power": "off",
+        "power_command_target": "on",
+        "power_command_confirmation": "pending",
+    }
+
+    dispatched = meter.monitor.begin_overlays(overlay)
+    meter.monitor.finish_overlays(dispatched, accepted=accepted)
+    meter.pending.clear()
+    if accepted:
+        assert climate.hvac_mode is HVACMode.COOL
+        assert climate.hvac_action is HVACAction.IDLE
+        meter.fire(120)
+
+    assert climate.hvac_mode is HVACMode.OFF
+    assert climate.hvac_action is HVACAction.OFF
+    assert meter.status() == ("unconfirmed" if accepted else "api_error")
+
+
+def test_latest_queued_direction_takes_precedence_while_meter_stays_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    meter = Meter(monkeypatch)
+    meter.fire(5)
+    climate = _climate(meter.monitor)
+    monkeypatch.setattr(TadoAirConditioning, "_resolve_state", lambda _: "OFF")
+    first = meter.monitor.begin_overlays(_overlay("ON"))
+    meter.monitor.finish_overlays(first, accepted=True)
+    assert climate.hvac_mode is HVACMode.COOL
+
+    payload = _overlay("OFF")[0]["overlay"]
+    command = TadoCommand(CommandType.SET_OVERLAY, zone_id=1, data=payload)
+    meter.pending["zone_1"] = command
+    assert climate.hvac_mode is HVACMode.OFF
+    assert meter.monitor.attributes(_ZONE)["power_command_target"] == "off"
+    assert meter.status() == "pending"
 
 
 def test_manual_changes_are_stable_and_independent_of_cloud(

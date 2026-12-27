@@ -405,7 +405,13 @@ class TadoAirConditioning(TadoClimateEntity):
 
     @property
     def hvac_mode(self) -> HVACMode:
-        """Show physical power when a linked meter has a settled reading."""
+        """Show a pending selection, then fall back to measured power."""
+        feedback = self.tado_coordinator.ac_power_feedback
+        if pending := feedback.pending_request(self._zone_id):
+            target, ac_mode = pending
+            if not target:
+                return HVACMode.OFF
+            return _ac_mode_to_hvac(ac_mode or "") or self._get_active_hvac_mode()
         observed = self._observed_power
         if observed is False:
             return HVACMode.OFF
@@ -418,8 +424,11 @@ class TadoAirConditioning(TadoClimateEntity):
     def hvac_action(self) -> HVACAction:
         """Treat a metered-on unit with no reported activity as idle."""
         observed = self._observed_power
-        if observed is False:
-            return HVACAction.OFF
+        if observed is False or (
+            observed is None
+            and self.tado_coordinator.ac_power_feedback.pending_request(self._zone_id)
+        ):
+            return HVACAction.OFF if self.hvac_mode == HVACMode.OFF else HVACAction.IDLE
         reported = super().hvac_action
         if observed is True and reported == HVACAction.OFF:
             return HVACAction.IDLE

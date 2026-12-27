@@ -181,6 +181,10 @@ class TadoApiManager:
         """Command still waiting on this key, if any."""
         return self._action_queue.get(key)
 
+    def pending_command(self, key: str) -> TadoCommand | None:
+        """Latest runnable write, including writes waiting in the worker."""
+        return None if self._holding() else self._pending_commands.get(key)
+
     @property
     def _suppress_calls(self) -> bool:
         return getattr(self.coordinator, "_suppress_redundant_calls", False)
@@ -272,6 +276,8 @@ class TadoApiManager:
             action_desc,
         )
         self._rearm_pending_debounce()
+        if self._updates_ac_power_display(command):
+            self.coordinator.async_update_listeners()
 
     def _holding(self) -> bool:
         """True while cloud calls wait."""
@@ -415,10 +421,20 @@ class TadoApiManager:
 
     def _finish_batch(self, batch: list[tuple[str, TadoCommand]]) -> None:
         """Clear finished keys while keeping any newer commands pending."""
+        refresh_power_display = False
         for key, command in batch:
             if self._pending_commands.get(key) is command:
                 del self._pending_commands[key]
                 self._invalidate_zone_mode(command)
+                refresh_power_display |= self._updates_ac_power_display(command)
+        if refresh_power_display:
+            self.coordinator.async_update_listeners()
+
+    def _updates_ac_power_display(self, command: TadoCommand) -> bool:
+        if command.cmd_type != CommandType.SET_OVERLAY or command.zone_id is None:
+            return False
+        feedback = getattr(self.coordinator, "ac_power_feedback", None)
+        return bool(feedback and feedback.monitors(command.zone_id))
 
     def _invalidate_zone_mode(self, command: TadoCommand) -> None:
         """Require a fresh cloud read after a zone-mode command was involved.

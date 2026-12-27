@@ -27,6 +27,8 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import PowerConverter
 
 from ..const import POWER_OFF, POWER_ON, ZONE_TYPE_AIR_CONDITIONING
+from ..models import CommandType
+from .overlay_power import resolve_overlay_power
 
 if TYPE_CHECKING:
     from ..coordinator import TadoDataUpdateCoordinator
@@ -57,7 +59,22 @@ class AcPowerSettings:
 @dataclass
 class _Attempt:
     target: bool
+    ac_mode: str | None
     accepted_at: datetime | None = None
+
+
+def _power_request(data: dict[str, Any] | None) -> tuple[bool, str | None] | None:
+    setting = (data or {}).get("setting")
+    if (
+        not isinstance(setting, dict)
+        or setting.get("type") != ZONE_TYPE_AIR_CONDITIONING
+    ):
+        return None
+    if setting.get("power") not in (POWER_ON, POWER_OFF):
+        return None
+    _, power = resolve_overlay_power(setting)
+    mode = setting.get("mode")
+    return power == POWER_ON, mode if isinstance(mode, str) else None
 
 
 def _watts(state: State | None) -> float | None:
@@ -178,14 +195,24 @@ class _ZoneFeedback:
             self._cancel_candidate = None
         self._candidate = None
 
-    def begin(self, target: bool) -> _Attempt | None:
+    def needs_confirmation(self, target: bool) -> bool:
+        """Check whether a write changes measured or in-flight power."""
+        return self.observed is not target or (
+            self._attempt is not None and self._attempt.target is not target
+        )
+
+    def pending_request(self) -> tuple[bool, str | None] | None:
+        """Return the direction and mode of a dispatched write."""
+        if self._attempt is None:
+            return None
+        return self._attempt.target, self._attempt.ac_mode
+
+    def begin(self, target: bool, ac_mode: str | None) -> _Attempt | None:
         """Start a power attempt unless the meter already shows that direction."""
-        if self.observed is target and (
-            self._attempt is None or self._attempt.target is target
-        ):
+        if not self.needs_confirmation(target):
             return None
         self._clear_attempt()
-        self._attempt = attempt = _Attempt(target)
+        self._attempt = attempt = _Attempt(target, ac_mode)
         self.target = target
         self.status = _STATUS_PENDING
         self._notify()
@@ -360,14 +387,33 @@ class AcPowerFeedback:
         zone = self._zones.get(zone_id)
         return zone.observed if zone else None
 
+    def monitors(self, zone_id: int) -> bool:
+        """Return whether the zone has an external power source."""
+        return zone_id in self._zones
+
+    def pending_request(self, zone_id: int) -> tuple[bool, str | None] | None:
+        """Prefer the latest queued power intent over an older meter check."""
+        if not (zone := self._zones.get(zone_id)):
+            return None
+        command = self._coordinator.api_manager.pending_command(f"zone_{zone_id}")
+        if (
+            command is not None
+            and command.cmd_type == CommandType.SET_OVERLAY
+            and (request := _power_request(command.data)) is not None
+            and zone.needs_confirmation(request[0])
+        ):
+            return request
+        return zone.pending_request()
+
     def attributes(self, zone_id: int) -> dict[str, str | None]:
         """Expose measured power and confirmation for opted-in zones."""
         if not (zone := self._zones.get(zone_id)):
             return {}
+        pending = self.pending_request(zone_id)
         return {
             "observed_power": _as_power(zone.observed),
-            "power_command_target": _as_power(zone.target),
-            "power_command_confirmation": zone.status,
+            "power_command_target": _as_power(pending[0] if pending else zone.target),
+            "power_command_confirmation": _STATUS_PENDING if pending else zone.status,
         }
 
     def begin_overlays(self, overlays: list[dict[str, Any]]) -> dict[int, _Attempt]:
@@ -379,12 +425,8 @@ class AcPowerFeedback:
             zone_id = overlay["room"]
             if not (zone := self._zones.get(zone_id)):
                 continue
-            setting = overlay["overlay"]["setting"]
-            if setting.get("type") != ZONE_TYPE_AIR_CONDITIONING:
-                continue
-            power = setting.get("power")
-            if power in (POWER_ON, POWER_OFF) and (
-                attempt := zone.begin(power == POWER_ON)
+            if (request := _power_request(overlay["overlay"])) is not None and (
+                attempt := zone.begin(*request)
             ):
                 attempts[zone_id] = attempt
         return attempts
