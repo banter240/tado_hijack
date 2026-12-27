@@ -1,5 +1,55 @@
 ## [5.15.0-dev.8](https://github.com/banter240/tado_hijack/compare/v5.15.0-dev.7...v5.15.0-dev.8) (2026-12-27)
 
+### ✨ New Features
+
+* feat(ac): observe Classic AC power with a local meter
+
+  Adds opt-in power feedback per Classic air-conditioning zone. A Home
+  Assistant power sensor with hysteresis thresholds and a settling period
+  updates the climate's physical on/off state, including changes made with
+  the original remote. The mode, target temperature and fan settings keep
+  coming from Tado, and the feature never sends a power command of its own.
+
+  After Tado accepts a power-changing overlay, only a meter report newer
+  than that acceptance confirms it. A failed request and an unconfirmed
+  transition stay visible as api_error and unconfirmed. A command for a
+  metered direction starts no confirmation unless the opposite one is in
+  flight.
+
+  The sensor select, thresholds and confirmation timeout are config
+  entities on Classic AC zones. Power sensors only qualify with a supported
+  power unit, and the select republishes when sensors appear or disappear.
+
+### 🐛 Bug Fixes
+
+* fix(ac): apply swing fields only where the mode declares them
+
+  Classic AC overlays carried swing fields the selected mode does not
+  declare. tadoasync's Capabilities mode models have no single-toggle
+  swing field, so from_dict dropped that list. The coordinator then sent a
+  hardcoded swing OFF into modes without swing, and the settings path sent
+  axis swing fields for modes without caps, and tado rejected the whole
+  overlay with setting.notSupported.
+
+  Capabilities now keep each mode's swing list on fetch and across the
+  stored cache. Records written before this change are dropped once on
+  restore so a zone refetches instead of running with an ambiguous swing.
+  The swing fields are one shared builder for the overlay, the AC setting
+  path, and the FAN-only path: axes win where a mode declares them,
+  single-toggle swing is sent only where it is declared, and a mode with no
+  swing capability sends none.
+
+  A vertical swing selection drives the single-toggle field on models that
+  only expose it, in the settings path, the climate entity and the select.
+  Swing mode and swing options read the capabilities of the mode running
+  on the zone instead of every mode at once. Single-toggle swing has its
+  own optimistic key so a selection is visible until the poll confirms it.
+
+  A capabilities fetch that fails on a transient error is retried after a
+  cooldown instead of caching the failure for good.
+
+## [5.15.0-dev.8](https://github.com/banter240/tado_hijack/compare/v5.15.0-dev.7...v5.15.0-dev.8) (2026-12-27)
+
 ### 🐛 Bug Fixes
 
 * fix(ac): apply swing fields only where the mode declares them
