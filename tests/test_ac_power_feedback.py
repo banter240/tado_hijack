@@ -17,6 +17,7 @@ from custom_components.tado_hijack.climate_entity import TadoAirConditioning
 from custom_components.tado_hijack.coordinator import TadoDataUpdateCoordinator
 from custom_components.tado_hijack.helpers import ac_power_feedback as feedback
 from custom_components.tado_hijack.helpers.tadov3.executor import TadoV3Executor
+from custom_components.tado_hijack.select import TadoAcPowerSourceSelect
 
 _SENSOR = "sensor.ac_power"
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -191,3 +192,19 @@ def test_api_error_and_superseded_attempts(monkeypatch: pytest.MonkeyPatch) -> N
     meter.monitor.shutdown()
     assert meter.unsubscribed.call_count == 2
     assert meter.monitor.attributes(_ZONE) == {}
+
+
+def test_sensor_options_include_devices_registered_after_startup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    meter = Meter(monkeypatch)
+    states: list[State] = []
+    meter.hass.states.async_all = lambda _domain: states
+    selector = object.__new__(TadoAcPowerSourceSelect)
+    selector._zone_id = 2
+    selector.coordinator = cast(
+        TadoDataUpdateCoordinator, SimpleNamespace(ac_power_feedback=meter.monitor)
+    )
+    assert selector.options == ["none"]
+    states.append(State(_SENSOR, "42", {"device_class": "power"}))
+    assert selector.options == ["none", _SENSOR]

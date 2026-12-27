@@ -2440,18 +2440,6 @@ ENTITY_DEFINITIONS: Final[list[TadoEntityDefinition]] = [
         is_supported_fn=lambda c, _zid: bool(c.data_manager.boiler_drivers),
     ),
     create_zone_select(
-        key="ac_power_sensor",
-        value_fn=lambda c, zid: c.ac_power_feedback.settings(zid).sensor,
-        options_fn=lambda c, zid: c.ac_power_feedback.sensor_options(zid),
-        select_option_fn=lambda c, zid, value: c.ac_power_feedback.async_configure(
-            zid, sensor=value
-        ),
-        icon="mdi:flash",
-        entity_category=EntityCategory.CONFIG,
-        supported_generations={GEN_CLASSIC},
-        is_supported_fn=_not_dummy_zone,
-    ),
-    create_zone_select(
         key="fan_speed",
         value_fn=lambda c, zid: (
             getattr(c.data.zone_states.get(str(zid)).setting, "fan_speed", None)

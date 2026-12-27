@@ -12,10 +12,12 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .const import (
     CONF_ZONE_HUMIDITY_ENTITIES,
     CONF_ZONE_TEMP_ENTITIES,
+    GEN_CLASSIC,
     WINDOW_CONTACT_DEVICE_CLASSES,
     WINDOW_MODE_OPTIONS,
     WINDOW_SENSOR_MULTIPLE,
     WINDOW_SENSOR_NONE,
+    ZONE_TYPE_AIR_CONDITIONING,
 )
 from .entity import TadoGenericEntityMixin, TadoHomeEntity, TadoZoneEntity
 from .helpers.discovery import yield_zones
@@ -104,6 +106,17 @@ async def async_setup_entry(
                 TadoZoneWindowModeSelect(coordinator, zone.id, zone.name),
             )
         )
+        if (
+            coordinator.generation == GEN_CLASSIC
+            and zone.type == ZONE_TYPE_AIR_CONDITIONING
+            and not (
+                coordinator.dummy_handler
+                and coordinator.dummy_handler.is_dummy_zone(zone.id)
+            )
+        ):
+            source_entities.append(
+                TadoAcPowerSourceSelect(coordinator, zone.id, zone.name)
+            )
     if source_entities:
         async_add_entities(source_entities)
     coordinator.local_proxy.register("select", async_add_entities)
@@ -204,6 +217,37 @@ class TadoGenericZoneSelect(TadoZoneEntity, TadoGenericEntityMixin, SelectEntity
 
         await self._async_select_option(api_value)
         self.async_write_ha_state()
+
+
+class TadoAcPowerSourceSelect(TadoZoneEntity, SelectEntity):
+    """Select a meter even if its integration loads after Tado Hijack."""
+
+    _attr_icon = "mdi:flash"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(
+        self, coordinator: TadoDataUpdateCoordinator, zone_id: int, zone_name: str
+    ) -> None:
+        super().__init__(coordinator, "ac_power_sensor", zone_id, zone_name)
+        self._attr_unique_id = (
+            f"{coordinator.config_entry.entry_id}_ac_power_sensor_{zone_id}"
+        )
+
+    @property
+    def options(self) -> list[str]:
+        """Return currently available power sources."""
+        return self.coordinator.ac_power_feedback.sensor_options(self._zone_id)
+
+    @property
+    def current_option(self) -> str:
+        """Return the configured source, including an unavailable selection."""
+        return self.coordinator.ac_power_feedback.settings(self._zone_id).sensor
+
+    async def async_select_option(self, option: str) -> None:
+        """Link or clear only this zone's feedback sensor."""
+        await self.coordinator.ac_power_feedback.async_configure(
+            self._zone_id, sensor=option
+        )
 
 
 class TadoZoneSourceSelectBase(TadoZoneEntity, SelectEntity):
