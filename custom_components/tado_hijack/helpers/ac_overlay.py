@@ -5,9 +5,20 @@ from __future__ import annotations
 from typing import Any
 
 FAN_LEVEL_ALIASES: frozenset[str] = frozenset({"fan_speed"})
-_FAN_ATTR_ALIASES: dict[str, frozenset[str]] = {
+# The vertical swing select also drives single-toggle swing on AC models that
+# only expose the legacy swing list.
+_SWING_ALIASES: frozenset[str] = frozenset({"vertical_swing"})
+_ATTR_ALIASES: dict[str, frozenset[str]] = {
     "fan_level": FAN_LEVEL_ALIASES,
+    "swing": _SWING_ALIASES,
 }
+
+# (state attribute, overlay setting key) for every swing field Tado accepts.
+AC_SWING_FIELDS: tuple[tuple[str, str], ...] = (
+    ("vertical_swing", "verticalSwing"),
+    ("horizontal_swing", "horizontalSwing"),
+    ("swing", "swing"),
+)
 
 
 def resolve_ac_attr(
@@ -23,19 +34,23 @@ def resolve_ac_attr(
     """Return the value to send for one AC setting attribute.
 
     Prefer the value from the current user action, then optimistic state, then
-    the last confirmed setting. ``aliases`` treats extra action keys as the
-    same attribute (fan_speed also drives fan_level).
+    the last confirmed setting. ``aliases`` treats extra keys as the same
+    attribute for all three lookups (fan_speed also drives fan_level).
     """
-    extra = aliases if aliases is not None else _FAN_ATTR_ALIASES.get(attr_name)
-    if requested_key is not None and (
-        requested_key == attr_name or (extra is not None and requested_key in extra)
-    ):
+    extra = aliases if aliases is not None else _ATTR_ALIASES.get(attr_name)
+    keys = (attr_name, *sorted(extra)) if extra else (attr_name,)
+    if requested_key is not None and requested_key in keys:
         return requested_value
     if optimistic is not None:
-        current = optimistic.get_optimistic("zone", zone_id, attr_name)
-        if current is not None:
-            return current
-    return getattr(setting, attr_name, None) if setting is not None else None
+        for key in keys:
+            current = optimistic.get_optimistic("zone", zone_id, key)
+            if current is not None:
+                return current
+    if setting is not None:
+        for key in keys:
+            if (value := getattr(setting, key, None)) is not None:
+                return value
+    return None
 
 
 def pick_cap_value(
@@ -51,6 +66,58 @@ def pick_cap_value(
     if prefer_off and "OFF" in cap_values:
         return "OFF"
     return str(cap_values[0]).upper()
+
+
+def ac_mode_capabilities(capabilities: Any, mode: str | None) -> Any:
+    """Capabilities section for one AC mode (``"fan_only"`` maps to ``fan``)."""
+    if capabilities is None or not mode:
+        return None
+    key = mode.lower()
+    return getattr(capabilities, "fan" if key == "fan_only" else key, None)
+
+
+def swing_capabilities(mode_caps: Any) -> dict[str, list[str]]:
+    """Swing fields a mode declares: axes win over single-toggle swing."""
+    axes = {
+        attr: values
+        for attr in ("vertical_swing", "horizontal_swing")
+        if (values := getattr(mode_caps, attr, None))
+    }
+    if axes:
+        return axes
+    if swing := getattr(mode_caps, "swing", None):
+        return {"swing": swing}
+    return {}
+
+
+def build_swing_fields(
+    mode_caps: Any,
+    *,
+    optimistic: Any,
+    zone_id: int,
+    setting: Any,
+    requested_key: str | None = None,
+    requested_value: Any = None,
+    last_swing: str | None = None,
+) -> dict[str, str]:
+    """Swing fields allowed by the mode's capabilities, for every AC path."""
+    fields: dict[str, str] = {}
+    caps = swing_capabilities(mode_caps)
+    for attr, api_key in AC_SWING_FIELDS:
+        if not (values := caps.get(attr)):
+            continue
+        current = resolve_ac_attr(
+            optimistic,
+            zone_id,
+            setting,
+            attr,
+            requested_key=requested_key,
+            requested_value=requested_value,
+        )
+        if current is None and attr == "swing":
+            current = last_swing
+        fields[api_key] = pick_cap_value(current, values, prefer_off=True)
+    return fields
 
 
 def apply_capped_attr(

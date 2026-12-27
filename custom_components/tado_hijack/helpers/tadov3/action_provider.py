@@ -9,6 +9,7 @@ from ...models import CommandType, TadoCommand
 from ..ac_overlay import (
     FAN_LEVEL_ALIASES,
     apply_capped_attr,
+    build_swing_fields,
     pick_cap_value,
     resolve_ac_attr,
 )
@@ -210,6 +211,7 @@ class TadoV3ActionProvider(TadoActionProvider):
                 ),
                 vertical_swing=value if key == "vertical_swing" else None,
                 horizontal_swing=value if key == "horizontal_swing" else None,
+                swing=value if key == "swing" else None,
             ),
         )
         self.coordinator.async_update_listeners()
@@ -281,30 +283,14 @@ class TadoV3ActionProvider(TadoActionProvider):
         self, mode_caps: Any, key: str, value: str, state: Any, zone_id: int
     ) -> dict[str, str]:
         """Extract AC swing settings based on capabilities and input."""
-        fields: dict[str, str] = {}
-        setting = getattr(state, "setting", None)
-        optimistic = self.coordinator.optimistic
-        for cap_name, api_key, attr_name in (
-            ("vertical_swing", "verticalSwing", "vertical_swing"),
-            ("horizontal_swing", "horizontalSwing", "horizontal_swing"),
-            ("swing", "swing", "swing"),
-        ):
-            apply_capped_attr(
-                fields,
-                api_key,
-                resolve_ac_attr(
-                    optimistic,
-                    zone_id,
-                    setting,
-                    attr_name,
-                    requested_key=key,
-                    requested_value=value,
-                ),
-                getattr(mode_caps, cap_name, None),
-                prefer_off=True,
-                include_without_caps=True,
-            )
-        return fields
+        return build_swing_fields(
+            mode_caps,
+            optimistic=self.coordinator.optimistic,
+            zone_id=zone_id,
+            setting=getattr(state, "setting", None),
+            requested_key=key,
+            requested_value=value,
+        )
 
     def _build_ac_light_settings(self, mode_caps: Any, state: Any) -> dict[str, str]:
         """Extract AC light setting based on capabilities and current state."""

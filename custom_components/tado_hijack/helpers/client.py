@@ -9,11 +9,12 @@ from typing import Any, cast
 import orjson
 from tadoasync import Tado
 from tadoasync.const import HttpMethod
-from tadoasync.models import ZoneState
+from tadoasync.models import Capabilities, ZoneState
 from tadoasync.tadoasync import API_URL
 
 from ..lib.patches import get_handler
 from .logging_utils import get_redacted_logger
+from .tadov3.capabilities import load_classic_capabilities
 
 _LOGGER = get_redacted_logger(__name__)
 
@@ -235,9 +236,12 @@ class TadoHijackClient(Tado):
             method=HttpMethod.PUT,
         )
 
-    async def get_capabilities(self, zone_id: int) -> Any:
-        """Get capabilities for a zone."""
-        return await super().get_capabilities(zone_id)
+    async def get_capabilities(self, zone: int) -> Capabilities:
+        """Get capabilities, keeping the single-toggle swing list per mode."""
+        response = await self._request(
+            f"homes/{self._home_id}/zones/{zone}/capabilities"
+        )
+        return load_classic_capabilities(orjson.loads(response))
 
     async def identify_device(self, serial_no: str) -> None:
         """Identify a device (make it flash)."""

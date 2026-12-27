@@ -146,6 +146,15 @@ from .helpers.zone_utils import open_window_timeout_seconds
 from .models import TadoEntityDefinition
 
 
+def _zone_vertical_swing_options(c: Any, zid: int) -> set[str]:
+    """Swing options for the vertical swing select (axis or single-toggle)."""
+    capabilities = c.data.capabilities.get(zid)
+    if not capabilities:
+        return set()
+    ac_caps = get_ac_capabilities(capabilities)
+    return ac_caps["vertical_swings"] | ac_caps["swings"]
+
+
 def _get_away_temp(c: Any, zid: int) -> float | None:
     """Resolve away temperature (optimistic > cache).
 
@@ -2439,10 +2448,16 @@ ENTITY_DEFINITIONS: Final[list[TadoEntityDefinition]] = [
         key="vertical_swing",
         value_fn=lambda c, zid: (
             c.optimistic.get_vertical_swing(zid)
+            or c.optimistic.get_swing(zid)
             or (
                 getattr(
                     c.data.zone_states.get(str(zid)).setting,
                     "vertical_swing",
+                    None,
+                )
+                or getattr(
+                    c.data.zone_states.get(str(zid)).setting,
+                    "swing",
                     None,
                 )
                 if c.data.zone_states.get(str(zid))
@@ -2450,11 +2465,7 @@ ENTITY_DEFINITIONS: Final[list[TadoEntityDefinition]] = [
                 else None
             )
         ),
-        options_fn=lambda c, zid: (
-            get_ac_capabilities(c.data.capabilities.get(zid)).get("vertical_swings")
-            if c.data.capabilities.get(zid)
-            else []
-        ),
+        options_fn=_zone_vertical_swing_options,
         select_option_fn=lambda c, zid, val: c.async_set_ac_setting(
             zid, "vertical_swing", val
         ),

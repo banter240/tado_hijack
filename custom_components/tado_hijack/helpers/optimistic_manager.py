@@ -20,6 +20,7 @@ class ZoneOverlayFields:
     ac_mode: str | None = None
     vertical_swing: str | None = None
     horizontal_swing: str | None = None
+    swing: str | None = None
     fan_speed: str | None = None
     fan_level: str | None = None
 
@@ -264,6 +265,8 @@ class OptimisticManager:
                 fields.horizontal_swing,
                 grace_period,
             )
+        if fields.swing is not None:
+            self.set_optimistic("zone", zone_id, "swing", fields.swing, grace_period)
         if fields.fan_speed is not None:
             self.set_optimistic(
                 "zone", zone_id, "fan_speed", fields.fan_speed, grace_period
@@ -358,6 +361,10 @@ class OptimisticManager:
         return cast(
             "str | None", self.get_optimistic("zone", zone_id, "vertical_swing")
         )
+
+    def get_swing(self, zone_id: int) -> str | None:
+        """Return optimistic single-toggle swing state."""
+        return cast("str | None", self.get_optimistic("zone", zone_id, "swing"))
 
     def set_horizontal_swing(self, zone_id: int, value: str) -> None:
         """Set optimistic horizontal swing state."""

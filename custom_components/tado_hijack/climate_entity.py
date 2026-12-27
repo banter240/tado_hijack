@@ -32,7 +32,13 @@ from .const import (
     TEMP_STEP_HEATING,
 )
 from .entity import TadoOptimisticMixin, TadoStateMemoryMixin, TadoZoneEntity
-from .helpers.ac_overlay import pick_cap_value, resolve_ac_attr
+from .helpers.ac_overlay import (
+    ac_mode_capabilities,
+    build_swing_fields,
+    pick_cap_value,
+    resolve_ac_attr,
+    swing_capabilities,
+)
 from .helpers.legacy_shim import NativeLegacyShimMixin
 from .helpers.logging_utils import get_redacted_logger
 from .helpers.parsers import (
@@ -528,17 +534,12 @@ class TadoAirConditioning(TadoClimateEntity):
                 fan_levels,
             )
 
-        for cap_attr, api_key, state_attr in (
-            ("vertical_swing", "verticalSwing", "vertical_swing"),
-            ("horizontal_swing", "horizontalSwing", "horizontal_swing"),
-            ("swing", "swing", "swing"),
-        ):
-            if swing_caps := getattr(fan_mode_caps, cap_attr, None):
-                additional_fields[api_key] = pick_cap_value(
-                    resolve_ac_attr(optimistic, zone_id, setting, state_attr),
-                    swing_caps,
-                    prefer_off=True,
-                )
+        additional_fields |= build_swing_fields(
+            fan_mode_caps,
+            optimistic=optimistic,
+            zone_id=zone_id,
+            setting=setting,
+        )
 
         if light_caps := getattr(fan_mode_caps, "light", None):
             additional_fields["light"] = pick_cap_value(
@@ -556,9 +557,26 @@ class TadoAirConditioning(TadoClimateEntity):
             additional_setting_fields=additional_fields,
         )
 
+    def _mode_swing_capabilities(self, capabilities: Any) -> dict[str, list[str]]:
+        """Swing fields the AC mode currently running on the zone declares."""
+        mode = self._physical_mode()
+        mode_key = "fan_only" if mode == HVACMode.FAN_ONLY else mode.value
+        mode_caps = ac_mode_capabilities(capabilities, mode_key)
+        return swing_capabilities(mode_caps)
+
     @property
     def swing_mode(self) -> str | None:
         """Return current swing mode."""
+        capabilities = self.tado_coordinator.data.capabilities.get(self._zone_id)
+        if capabilities and "swing" in self._mode_swing_capabilities(capabilities):
+            optimistic = self.tado_coordinator.optimistic
+            current = (
+                optimistic.get_swing(self._zone_id)
+                or optimistic.get_vertical_swing(self._zone_id)
+                or getattr(getattr(self._current_state, "setting", None), "swing", None)
+            )
+            return str(current).upper() if current else None
+
         v_swing = self.tado_coordinator.optimistic.get_vertical_swing(self._zone_id)
         h_swing = self.tado_coordinator.optimistic.get_horizontal_swing(self._zone_id)
 
@@ -593,19 +611,30 @@ class TadoAirConditioning(TadoClimateEntity):
             self.hass.async_create_task(self._async_update_capabilities())
             return None
 
-        modes = get_ac_capabilities(capabilities)["vertical_swings"]
+        caps = self._mode_swing_capabilities(capabilities)
+        modes = (
+            caps.get("swing")
+            or caps.get("vertical_swing")
+            or caps.get("horizontal_swing")
+        )
         return sorted(modes) if modes else None
 
     async def async_set_swing_mode(self, swing_mode: str) -> None:
         """Set new swing mode."""
-        capabilities = self.tado_coordinator.data.capabilities.get(self._zone_id)
+        capabilities = await self.tado_coordinator.async_get_capabilities(self._zone_id)
         if not capabilities:
             await self.tado_coordinator.async_set_ac_setting(
                 self._zone_id, "vertical_swing", swing_mode
             )
             return
 
-        ac_caps = get_ac_capabilities(capabilities)
+        ac_caps = self._mode_swing_capabilities(capabilities)
+        if "swing" in ac_caps:
+            await self.tado_coordinator.async_set_ac_setting(
+                self._zone_id, "swing", swing_mode
+            )
+            return
+
         tasks = []
 
         if swing_mode == "OFF":
@@ -622,13 +651,13 @@ class TadoAirConditioning(TadoClimateEntity):
                     or getattr(state.setting, "horizontal_swing", "OFF"),
                 )
 
-            if ac_caps["vertical_swings"]:
+            if "vertical_swing" in ac_caps:
                 tasks.append(
                     self.tado_coordinator.async_set_ac_setting(
                         self._zone_id, "vertical_swing", "OFF"
                     )
                 )
-            if ac_caps["horizontal_swings"]:
+            if "horizontal_swing" in ac_caps:
                 tasks.append(
                     self.tado_coordinator.async_set_ac_setting(
                         self._zone_id, "horizontal_swing", "OFF"
@@ -643,13 +672,13 @@ class TadoAirConditioning(TadoClimateEntity):
             if v_target == "OFF" and h_target == "OFF":
                 v_target = "ON"  # Default fallback
 
-            if ac_caps["vertical_swings"]:
+            if "vertical_swing" in ac_caps:
                 tasks.append(
                     self.tado_coordinator.async_set_ac_setting(
                         self._zone_id, "vertical_swing", v_target
                     )
                 )
-            if ac_caps["horizontal_swings"]:
+            if "horizontal_swing" in ac_caps:
                 tasks.append(
                     self.tado_coordinator.async_set_ac_setting(
                         self._zone_id, "horizontal_swing", h_target

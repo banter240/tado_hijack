@@ -65,6 +65,7 @@ def get_ac_capabilities(capabilities: Capabilities) -> dict[str, set[str]]:
     fan_speeds: set[str] = set()
     v_swings: set[str] = set()
     h_swings: set[str] = set()
+    swings: set[str] = set()
 
     for mode_attr in ("auto", "cool", "dry", "fan", "heat"):
         if ac_mode := getattr(capabilities, mode_attr, None):
@@ -74,15 +75,17 @@ def get_ac_capabilities(capabilities: Capabilities) -> dict[str, set[str]]:
                 fan_speeds.update(fan_level_attr)
             if vertical_swing_attr := getattr(ac_mode, "vertical_swing", None):
                 v_swings.update(vertical_swing_attr)
-            if swing_attr := getattr(ac_mode, "swing", None):
-                v_swings.update(swing_attr)
             if horizontal_swing_attr := getattr(ac_mode, "horizontal_swing", None):
                 h_swings.update(horizontal_swing_attr)
+            # Single-toggle swing is its own field, not a vertical swing.
+            if swing_attr := getattr(ac_mode, "swing", None):
+                swings.update(swing_attr)
 
     return {
         "fan_speeds": fan_speeds,
         "vertical_swings": v_swings,
         "horizontal_swings": h_swings,
+        "swings": swings,
     }
 
 

@@ -111,7 +111,11 @@ from .const import (
 )
 from .dummy.dummy_handler import TadoDummyHandler  # [DUMMY_HOOK]
 from .exceptions import TadoOfflineError, TadoRateLimitError
-from .helpers.ac_overlay import pick_cap_value, resolve_ac_attr
+from .helpers.ac_overlay import (
+    build_swing_fields,
+    pick_cap_value,
+    resolve_ac_attr,
+)
 from .helpers.action_provider_base import TadoActionProvider
 from .helpers.api_manager import TadoApiManager
 from .helpers.auth_manager import AuthManager
@@ -2946,30 +2950,14 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
     def _build_ac_swing_fields(
         self, zone_id: int, mode_caps: Any, setting: Any
     ) -> dict[str, Any]:
-        """Return swing fields for an AC overlay.
-
-        Prefers axis swing (verticalSwing/horizontalSwing) when exposed by capabilities.
-        Falls back to single-toggle swing - last cached value or "OFF" -
-        because tadoasync does not parse single-toggle swing from mode capabilities.
-        """
-        fields: dict[str, Any] = {}
-        has_axis_swing = False
-        for cap_attr, api_key, state_attr in (
-            ("vertical_swing", "verticalSwing", "vertical_swing"),
-            ("horizontal_swing", "horizontalSwing", "horizontal_swing"),
-        ):
-            if swing_caps := getattr(mode_caps, cap_attr, None):
-                has_axis_swing = True
-                current = resolve_ac_attr(self.optimistic, zone_id, setting, state_attr)
-                fields[api_key] = pick_cap_value(current, swing_caps, prefer_off=True)
-
-        if not has_axis_swing:
-            swing_val = resolve_ac_attr(
-                self.optimistic, zone_id, setting, "swing"
-            ) or self._last_ac_swing.get(zone_id)
-            fields["swing"] = str(swing_val).upper() if swing_val else "OFF"
-
-        return fields
+        """Return the swing fields the selected AC mode declares."""
+        return build_swing_fields(
+            mode_caps,
+            optimistic=self.optimistic,
+            zone_id=zone_id,
+            setting=setting,
+            last_swing=self._last_ac_swing.get(zone_id),
+        )
 
     @staticmethod
     def _build_ac_light_fields(mode_caps: Any) -> dict[str, Any]:
