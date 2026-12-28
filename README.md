@@ -541,6 +541,8 @@ Set **AC Power Sensor** on an air-conditioning zone to a Home Assistant power se
 
 The climate follows stable measured power when an original remote turns the unit on or off. A wattage reading cannot tell the mode, target temperature, or fan setting. Those values continue to come from Tado. The observation is local to Home Assistant and does not change the Tado app or send any IR.
 
+While a power write is queued or in flight, the climate shows the requested HVAC mode and reports `power_command_confirmation: pending`, even when the meter still reports the previous state. An unknown meter state shows idle while a start is pending. After a failed write or a confirmation timeout, the displayed mode follows the meter again. A write held while Tado is offline is shown the same way.
+
 After Tado accepts a power-changing overlay, a fresh, stable meter reading confirms the requested power. **AC Power Confirmation Timeout** sets how long to wait. Allow for the reporting interval, startup delay, and fan run-down time. A command for a direction the meter already reports starts no confirmation, unless the opposite direction is in flight. The climate attributes `observed_power`, `power_command_target`, and `power_command_confirmation` expose the physical observation and the latest command result. Confirmation can be `pending`, `confirmed`, `unconfirmed`, or `api_error`. This feature sends no retries, including for units with a single IR power toggle.
 
 <br>

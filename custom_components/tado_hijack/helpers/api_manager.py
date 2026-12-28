@@ -181,6 +181,10 @@ class TadoApiManager:
         """Command still waiting on this key, if any."""
         return self._action_queue.get(key)
 
+    def pending_command(self, key: str) -> TadoCommand | None:
+        """Latest write waiting or in flight for this key, held ones included."""
+        return self._pending_commands.get(key)
+
     @property
     def _suppress_calls(self) -> bool:
         return getattr(self.coordinator, "_suppress_redundant_calls", False)
@@ -251,6 +255,8 @@ class TadoApiManager:
         self._action_queue[key] = command
         self._pending_commands[key] = command
         self._persist_held()
+        if self._affects_ac_power_display(command):
+            self.coordinator.async_update_listeners()
 
         action_desc = self._describe_command(command)
         if self._holding():
@@ -415,10 +421,19 @@ class TadoApiManager:
 
     def _finish_batch(self, batch: list[tuple[str, TadoCommand]]) -> None:
         """Clear finished keys while keeping any newer commands pending."""
+        refresh_power = False
         for key, command in batch:
             if self._pending_commands.get(key) is command:
                 del self._pending_commands[key]
                 self._invalidate_zone_mode(command)
+                refresh_power |= self._affects_ac_power_display(command)
+        if refresh_power:
+            self.coordinator.async_update_listeners()
+
+    def _affects_ac_power_display(self, command: TadoCommand) -> bool:
+        """Whether this write changes a monitored Classic AC climate."""
+        feedback = getattr(self.coordinator, "ac_power_feedback", None)
+        return bool(feedback and feedback.affects_display(command))
 
     def _invalidate_zone_mode(self, command: TadoCommand) -> None:
         """Require a fresh cloud read after a zone-mode command was involved.
