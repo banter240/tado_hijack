@@ -1,3 +1,22 @@
+## [5.15.0-dev.9](https://github.com/banter240/tado_hijack/compare/v5.15.0-dev.8...v5.15.0-dev.9) (2026-12-28)
+
+### 🐛 Bug Fixes
+
+* fix(ac): show requested mode while power is pending
+
+  A power-changing overlay for a metered Classic AC zone now shows the
+  requested HVAC mode as soon as it is queued, instead of waiting for the
+  meter to catch up. The attributes report power_command_confirmation
+  pending with the requested target while observed_power stays on the
+  measured state. A pending start shows idle until the unit is observed
+  on. A rejected, timed-out or finished write falls back to the meter.
+
+  The api manager exposes the latest pending command, including writes held
+  while Tado is offline, and refreshes listener state on queuing and
+  finishing overlays that set a monitored zone's power. Power is resolved
+  through the shared overlay power helper, so temperature-only overlays
+  still count as a power request.
+
 ## [5.15.0-dev.8](https://github.com/banter240/tado_hijack/compare/v5.15.0-dev.7...v5.15.0-dev.8) (2026-12-27)
 
 ### ✨ New Features
