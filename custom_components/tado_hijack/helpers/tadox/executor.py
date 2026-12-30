@@ -5,7 +5,13 @@ from __future__ import annotations
 from collections.abc import Callable, Coroutine
 from typing import TYPE_CHECKING, Any
 
-from ...const import BOOST_MODE_TEMP, POWER_OFF, POWER_ON, TEMP_TOLERANCE
+from ...const import (
+    BOOST_MODE_TEMP,
+    POWER_OFF,
+    POWER_ON,
+    TEMP_TOLERANCE,
+    TERMINATION_TIMER,
+)
 from ...lib.tadox_api import TadoXApi
 from ...lib.tadox_models import auto_adaptation_enabled, fold_written_flow_temp
 from ..executor_base import TadoExecutorBase
@@ -265,6 +271,13 @@ class TadoXExecutor(TadoExecutorBase):
             self._covered_by_quick_action(data, "boost_all")
             for data in real_zones.values()
         ):
+            # For one room a house boost saves no calls and drops the timer.
+            if len(real_zones) == 1:
+                (room,) = real_zones.values()
+                termination = (room or {}).get("termination") or {}
+                kind = termination.get("typeSkillBasedApp") or termination.get("type")
+                if kind == TERMINATION_TIMER:
+                    return None
             return "boost_all"
         return None
 

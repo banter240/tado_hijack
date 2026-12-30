@@ -306,6 +306,33 @@ def test_tadox_executor_no_boost_by_default() -> None:
     assert kwargs["is_boost"] is False
 
 
+def test_tadox_executor_preserves_single_room_timer_at_boost_temperature() -> None:
+    """A timed setpoint in the only active heating room still needs its timer."""
+    executor, coord, bridge = _make_executor()
+    coord.get_active_zones.return_value = [3]
+    bridge.async_boost_all = AsyncMock()
+    overlay = build_overlay_data(
+        zone_id=3,
+        zones_meta={3: _heating_zone()},
+        power="ON",
+        temperature=25.0,
+        duration=20,
+        overlay_mode="timer",
+    )
+
+    asyncio.run(executor._execute_zone_actions({"zones": {3: overlay}}))
+
+    bridge.async_boost_all.assert_not_awaited()
+    bridge.async_set_manual_control.assert_awaited_once_with(
+        3,
+        25.0,
+        power="ON",
+        termination_type="TIMER",
+        duration_seconds=1200,
+        is_boost=False,
+    )
+
+
 def test_tadox_executor_never_folds_boost_into_quick_action() -> None:
     """S1 regression: isBoost zones keep their per-room manualControl.
 

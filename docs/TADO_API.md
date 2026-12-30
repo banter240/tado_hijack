@@ -488,7 +488,7 @@ Three POSTs, no JSON body:
 - `async_turn_off_all_zones` → `POST quickActions/allOff`
 - `async_resume_all_schedules` → `POST quickActions/resumeSchedule`
 
-There is no `POST quickActions` with an action name such as `BOOST`. The executor uses one of these when the batch is an explicit quick action, or when every active heating room wants the same resume, off, or boost (boost means power on at 25°C within 0.1°C). Rooms that do not match get their own `manualControl`.
+There is no `POST quickActions` with an action name such as `BOOST`. Without an explicit quick action, the executor can [infer one from matching room commands](#quick-action-inference). Rooms that do not match get their own `manualControl`.
 
 A boosted room does not carry the boost setpoint in `setting.temperature` — the `rooms` poll leaves that empty while `boostMode` is set, so the room heats towards its maximum implicitly. The climate entity reports the entity maximum as the target temperature for the duration of the boost (see `native_target_temperature` in climate_entity.py).
 
@@ -693,6 +693,7 @@ Logic:
 
 - The batch must be exactly the active heating rooms.
 - All resume, all off, or all boost (power on, within 0.1°C of 25°C) becomes one of the three `quickActions/*` POSTs above.
+- With only one active heating room, a `TIMER` at the boost temperature stays on `manualControl`. A house boost would lose the duration and save no calls.
 - A room that does not match gets its own `manualControl`.
 
 Saved calls: N to 1 (+ outliers).
