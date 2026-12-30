@@ -8,15 +8,17 @@ any log line. These tests pin the visibility contract.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 import custom_components.tado_hijack.helpers.linked_resume as lr
 from custom_components.tado_hijack.const import DEFAULT_LINKED_RESUME_DELAY_S
+from custom_components.tado_hijack.helpers.window_controller import WindowController
 
 
 @pytest.fixture(autouse=True)
@@ -94,6 +96,33 @@ def test_hold_is_logged_at_info(
     assert held is True
     assert "Delaying cloud resume for zone 1" in caplog.text
     assert str(DEFAULT_LINKED_RESUME_DELAY_S) in caplog.text
+
+
+def test_window_off_cancels_only_its_own_linked_resume(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A previous close handed its resume to LinkedResume before the re-open."""
+    coord = _linked_coord(monkeypatch)
+    _with_timer(coord, monkeypatch)
+    tracker = lr.LinkedResume(coord)
+    coord.linked_resume = tracker
+    windows = WindowController(coord)
+    monkeypatch.setattr(windows, "_local_entity_ids", lambda z: ["climate.kitchen"])
+    monkeypatch.setattr(windows, "_schedule_persist", lambda: None)
+
+    # The old timer can come due while the local off is in progress.
+    off = AsyncMock(side_effect=tracker._on_due)
+    monkeypatch.setattr(windows, "_async_local_off", off)
+
+    async def _run() -> None:
+        assert tracker.hold(1)
+        assert tracker.hold(2)
+        await windows._async_handle_open(1, startup=False)
+        await tracker._on_due(2)
+
+    asyncio.run(_run())
+    off.assert_awaited_once_with(1)
+    assert object.__getattribute__(coord, "_test_sent") == [2]
 
 
 def test_expired_hold_without_send_warns(

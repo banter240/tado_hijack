@@ -851,6 +851,8 @@ class WindowController:
         local = self._uses_local(zone_id)
         epoch = self._bump(zone_id)
         if local:
+            # A previous close may have handed its resume to LinkedResume already.
+            self._coordinator.linked_resume.drop(zone_id)
             await self._async_local_off(zone_id)
             if self._epoch.get(zone_id) != epoch:
                 return
