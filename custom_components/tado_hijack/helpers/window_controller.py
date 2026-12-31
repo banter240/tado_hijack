@@ -339,6 +339,18 @@ class WindowController:
         self._epoch[zone_id] = epoch
         return epoch
 
+    def episode_guard(self, zone_id: int) -> Callable[[], bool]:
+        """Check that work started before an await still belongs to this window."""
+        snap = self._snaps.get(zone_id)
+        epoch = self._epoch.get(zone_id)
+
+        def current() -> bool:
+            return (
+                self._snaps.get(zone_id) is snap and self._epoch.get(zone_id) == epoch
+            )
+
+        return current
+
     def _schedule_persist(self) -> None:
         if self._persist_task and not self._persist_task.done():
             self._persist_again = True
@@ -851,6 +863,8 @@ class WindowController:
         local = self._uses_local(zone_id)
         epoch = self._bump(zone_id)
         if local:
+            # A previous close may have handed its resume to LinkedResume.
+            self._coordinator.linked_resume.drop(zone_id, clear_preview=True)
             await self._async_local_off(zone_id)
             if self._epoch.get(zone_id) != epoch:
                 return
@@ -994,10 +1008,10 @@ class WindowController:
 
     async def _async_flush(self) -> None:
         """Send every held resume or manual restore. One queue, so they merge."""
-        work: list[tuple[int, str]] = []
+        work: list[tuple[int, str, Callable[[], bool]]] = []
         for zone_id, snap in list(self._snaps.items()):
             if snap.pending:
-                work.append((zone_id, snap.pending))
+                work.append((zone_id, snap.pending, self.episode_guard(zone_id)))
                 snap.pending = None
         if not work:
             return
@@ -1005,7 +1019,9 @@ class WindowController:
             "Flushing window cloud batch (%d zone(s))",
             len(work),
         )
-        for zone_id, kind in work:
+        for zone_id, kind, current in work:
+            if not current():
+                continue
             try:
                 if kind == _PENDING_RESUME:
                     await self._coordinator.async_set_zone_auto(zone_id)
@@ -1013,11 +1029,11 @@ class WindowController:
                     await self._async_cloud_restore(zone_id)
             except Exception:
                 _LOGGER.exception("Window cloud batch failed for zone %s", zone_id)
-                failed = self._snaps.get(zone_id)
-                if failed is not None:
-                    failed.pending = kind
+                if current():
+                    self._snaps[zone_id].pending = kind
                 continue
-            self._note_cloud_sent(zone_id)
+            if current():
+                self._note_cloud_sent(zone_id)
         self._schedule_persist()
         self._arm_batch()
 
@@ -1052,7 +1068,10 @@ class WindowController:
             return
         if snap.temperature is None:
             return
+        current = self.episode_guard(zone_id)
         await self._async_local_temperature(zone_id, snap.temperature)
+        if not current():
+            return
         self._coordinator.recovery_queue.capture_overlay(
             zone_id, power=POWER_ON, temperature=snap.temperature
         )
@@ -1200,6 +1219,7 @@ class WindowController:
 
     async def _async_local_temperature(self, zone_id: int, temperature: float) -> None:
         """Set the pre-open temperature on linked TRVs without waiting for the cloud."""
+        current = self.episode_guard(zone_id)
         self._coordinator.offline_fallback.suppress_writes(
             self._local_entity_ids(zone_id)
         )
@@ -1212,6 +1232,7 @@ class WindowController:
                 temperature,
                 blocking=False,
                 ensure_heat=True,
+                can_heat=current,
             ),
             failure="Local window restore failed for %s",
         )

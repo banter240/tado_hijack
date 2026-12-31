@@ -59,6 +59,14 @@ _ZONE_MODE_COMMANDS = frozenset(
 )
 
 
+def _persisted_data(cmd: TadoCommand) -> dict[str, Any] | None:
+    """Command payload for the held-commands store, without transient fields."""
+    if not isinstance(cmd.data, dict):
+        return None
+    data = {key: value for key, value in cmd.data.items() if key != "hold_token"}
+    return data or None
+
+
 def _merge_pending_flow_temp(existing: TadoCommand, incoming: TadoCommand) -> None:
     """Keep both flow-temp fields. Rollback stays the first server value per field."""
     data = dict(existing.data or {})
@@ -359,7 +367,7 @@ class TadoApiManager:
                 "key": key,
                 "cmd_type": cmd.cmd_type.value,
                 "zone_id": cmd.zone_id,
-                "data": cmd.data if isinstance(cmd.data, dict) else None,
+                "data": _persisted_data(cmd),
             }
             for key, cmd in self._action_queue.items()
         ]
@@ -458,11 +466,35 @@ class TadoApiManager:
         if callable(invalidate):
             invalidate(int(zone_id))
 
+    def _hold_revoked(self, command: TadoCommand) -> bool:
+        """True when a resume was queued for a linked-resume hold that is gone."""
+        data = command.data
+        if not isinstance(data, dict) or "hold_token" not in data:
+            return False
+        token = data.get("hold_token")
+        zone_id = command.zone_id
+        if not isinstance(token, int) or zone_id is None:
+            return False
+        tracker = getattr(self.coordinator, "linked_resume", None)
+        check = getattr(tracker, "token_active", None)
+        return callable(check) and not check(zone_id, token)
+
     async def _process_batch(self, batch: list[tuple[str, TadoCommand]]) -> None:
         """Merge and execute a batch of commands."""
         if self._holding():
             self.hold_commands(batch)
             return
+
+        if revoked := [(key, cmd) for key, cmd in batch if self._hold_revoked(cmd)]:
+            _LOGGER.info(
+                "Skipping %d resume(s) whose linked-resume hold was revoked",
+                len(revoked),
+            )
+            self._finish_batch(revoked)
+            dropped = {id(cmd) for _, cmd in revoked}
+            batch = [(key, cmd) for key, cmd in batch if id(cmd) not in dropped]
+            if not batch:
+                return
 
         # Initial jitter to break temporal correlation with triggers (1.0s base)
         await self._maybe_apply_call_jitter(base_delay=1.0)

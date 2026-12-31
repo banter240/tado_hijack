@@ -8,15 +8,20 @@ any log line. These tests pin the visibility contract.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from types import SimpleNamespace
-from typing import Any
-from unittest.mock import MagicMock
+from typing import Any, cast
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 import custom_components.tado_hijack.helpers.linked_resume as lr
 from custom_components.tado_hijack.const import DEFAULT_LINKED_RESUME_DELAY_S
+from custom_components.tado_hijack.helpers.api_manager import TadoApiManager
+from custom_components.tado_hijack.helpers.optimistic_manager import OptimisticManager
+from custom_components.tado_hijack.helpers.window_controller import WindowController
+from custom_components.tado_hijack.models import CommandType, TadoCommand
 
 
 @pytest.fixture(autouse=True)
@@ -54,9 +59,13 @@ def _linked_coord(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     sent: list[int] = []
 
     def _fake_execute(
-        zone_id: int, operation_mode: Any = None, grace_period: Any = None
+        zone_id: int,
+        operation_mode: Any = None,
+        grace_period: Any = None,
+        hold_token: Any = None,
     ) -> None:
         sent.append(zone_id)
+        object.__setattr__(coord, "_test_token", hold_token)
 
     coord._execute_resume_command = _fake_execute
     object.__setattr__(coord, "_test_sent", sent)
@@ -143,3 +152,191 @@ def test_expired_hold_after_send_does_not_warn(
         tracker.note_zone_poll({"1": state})
 
     assert "expired" not in caplog.text
+
+
+def _window_controller(
+    coord: MagicMock, tracker: lr.LinkedResume, monkeypatch: pytest.MonkeyPatch
+) -> WindowController:
+    coord.linked_resume = tracker
+    coord.optimistic = OptimisticManager()
+    windows = WindowController(coord)
+    monkeypatch.setattr(windows, "_local_entity_ids", lambda z: ["climate.kitchen"])
+    monkeypatch.setattr(windows, "_schedule_persist", lambda: None)
+    return windows
+
+
+def test_window_off_cancels_only_its_own_linked_resume(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A previous close handed its resume to LinkedResume before the re-open."""
+    coord = _linked_coord(monkeypatch)
+    _with_timer(coord, monkeypatch)
+    tracker = lr.LinkedResume(coord)
+    windows = _window_controller(coord, tracker, monkeypatch)
+
+    # The old timer can come due while the local off is in progress.
+    off = AsyncMock(side_effect=tracker._on_due)
+    monkeypatch.setattr(windows, "_async_local_off", off)
+
+    async def _run() -> None:
+        assert tracker.hold(1)
+        assert tracker.hold(2)
+        await windows._async_handle_open(1, startup=False)
+        assert coord.optimistic.get_zone_overlay(1) is None
+        assert coord.optimistic.get_zone_overlay(2) is False
+        await tracker._on_due(2)
+
+    asyncio.run(_run())
+    off.assert_awaited_once_with(1)
+    assert object.__getattribute__(coord, "_test_sent") == [2]
+
+
+def test_dispatched_callback_cannot_advance_a_replacement_hold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cancelling a timer need not retract a callback already dispatched."""
+    coord = _linked_coord(monkeypatch)
+    later = MagicMock()
+    monkeypatch.setattr(lr, "async_call_later", later)
+    tracker = lr.LinkedResume(coord)
+
+    assert tracker.hold(1)
+    old = later.call_args.args[2]
+    tracker.drop(1)
+    assert tracker.hold(1)
+    new = later.call_args.args[2]
+    asyncio.run(old(None))
+    assert object.__getattribute__(coord, "_test_sent") == []
+    asyncio.run(new(None))
+    assert object.__getattribute__(coord, "_test_sent") == [1]
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_reopen_during_flush_keeps_the_new_pause(
+    monkeypatch: pytest.MonkeyPatch, failed: bool
+) -> None:
+    """Finishing an earlier close cannot release or retry over a later open."""
+    coord = _linked_coord(monkeypatch)
+    coord.optimistic = OptimisticManager()
+    windows = WindowController(coord)
+    monkeypatch.setattr(windows, "_local_entity_ids", lambda z: ["climate.kitchen"])
+    monkeypatch.setattr(windows, "_schedule_persist", lambda: None)
+    monkeypatch.setattr(windows, "_arm_batch", lambda: None)
+    monkeypatch.setattr(windows, "_async_local_off", AsyncMock())
+    monkeypatch.setattr(windows, "zone_window_guards_writes", lambda z: True)
+
+    async def _reopen(zone_id: int) -> None:
+        await windows._async_handle_open(zone_id, startup=False)
+        if failed:
+            raise RuntimeError("interrupted resume")
+
+    coord.async_set_zone_auto = _reopen
+
+    async def _run() -> None:
+        await windows._async_handle_open(1, startup=True)
+        await windows._async_resume(1, still_open=False)
+        assert windows._snaps[1].pending == "resume"
+        await windows._async_flush()
+        assert windows._hold_active(1)
+        assert windows._snaps[1].pending is None
+        # A real timeout must still work with the contact open.
+        await windows._async_resume(1, still_open=True)
+        assert windows._snaps[1].pending == "resume"
+
+    asyncio.run(_run())
+
+
+def test_reopen_stops_local_restore_between_service_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An intervening local off must be the last command to both TRVs."""
+    coord = _linked_coord(monkeypatch)
+    ids = ["climate.first", "climate.second"]
+    coord.hass.states = {
+        eid: SimpleNamespace(state="off", attributes={"hvac_modes": ["heat", "off"]})
+        for eid in ids
+    }
+    windows = WindowController(coord)
+    monkeypatch.setattr(windows, "_local_entity_ids", lambda z: ids)
+    monkeypatch.setattr(windows, "_schedule_persist", lambda: None)
+    monkeypatch.setattr(windows, "_async_local_off", AsyncMock())
+    calls: list[tuple[str, str]] = []
+
+    async def _call(
+        domain: str, name: str, data: dict[str, Any], **kwargs: Any
+    ) -> None:
+        calls.append((name, data["entity_id"]))
+        if len(calls) == 1:
+            await windows._async_handle_open(1, startup=False)
+
+    coord.hass.services.async_call = _call
+    asyncio.run(windows._async_local_temperature(1, 20.0))
+    assert calls == [("set_hvac_mode", ids[0])]
+
+
+def test_drop_clears_pending_schedule_preview(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The optimistic schedule shown by hold() must not outlive the hold."""
+    coord = _linked_coord(monkeypatch)
+    _with_timer(coord, monkeypatch)
+    tracker = lr.LinkedResume(coord)
+    coord.optimistic = OptimisticManager()
+    assert tracker.hold(1) is True
+
+    tracker.drop(1, clear_preview=True)
+
+    assert coord.optimistic.get_zone_overlay(1) is None
+
+
+def test_queued_resume_of_revoked_hold_is_skipped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A RESUME_SCHEDULE already queued by a hold is dropped after a re-open."""
+    coord = _linked_coord(monkeypatch)
+    _with_timer(coord, monkeypatch)
+    tracker = lr.LinkedResume(coord)
+    coord.linked_resume = tracker
+    assert tracker.hold(1) is True
+    token = tracker._holds[1].token
+
+    api = TadoApiManager(MagicMock(), coord, debounce_time=0)
+    monkeypatch.setattr(api, "_persist_held", lambda: None)
+    monkeypatch.setattr(api, "_invalidate_zone_mode", lambda command: None)
+    monkeypatch.setattr(api, "_holding", lambda: False)
+    api.queue_command(
+        "zone_1",
+        TadoCommand(CommandType.RESUME_SCHEDULE, zone_id=1, data={"hold_token": token}),
+    )
+    queued = api._action_queue["zone_1"]
+    batch = [("zone_1", queued)]
+    executed = AsyncMock()
+    monkeypatch.setattr(api._executor, "execute_batch", executed)
+
+    tracker.drop(1, clear_preview=True)
+    asyncio.run(api._process_batch(batch))
+
+    executed.assert_not_awaited()
+    assert "zone_1" not in api.pending_keys
+
+
+def test_persisted_resume_drops_hold_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The hold token is in-memory only, so a restored resume is not revoked."""
+    coord = _linked_coord(monkeypatch)
+    api = TadoApiManager(MagicMock(), coord, debounce_time=0)
+    updates: list[Any] = []
+
+    async def _record(key: str, payload: Any) -> None:
+        updates.append(payload)
+
+    coord.storage.async_update = AsyncMock(side_effect=_record)
+    cast(Any, api.hass).async_create_task.side_effect = asyncio.run
+    api._action_queue["zone_1"] = TadoCommand(
+        CommandType.RESUME_SCHEDULE, zone_id=1, data={"hold_token": 4}
+    )
+
+    api._persist_held()
+
+    assert updates[0][0]["data"] is None

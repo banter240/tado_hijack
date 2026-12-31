@@ -1394,6 +1394,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
         zone_id: int,
         operation_mode: str | None = None,
         grace_period: float | None = None,
+        hold_token: int | None = None,
     ) -> None:
         """Apply optimistic resume state and queue the RESUME_SCHEDULE command."""
         old_state = patch_zone_resume(self.data.zone_states.get(str(zone_id)))
@@ -1411,6 +1412,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
                 CommandType.RESUME_SCHEDULE,
                 zone_id=zone_id,
                 rollback_context=old_state,
+                data=None if hold_token is None else {"hold_token": hold_token},
             ),
         )
         self.recovery_queue.capture_resume(zone_id)

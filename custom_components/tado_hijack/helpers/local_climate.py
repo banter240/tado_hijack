@@ -92,8 +92,11 @@ async def async_set_temperature(
     *,
     blocking: bool,
     ensure_heat: bool = False,
+    can_heat: Callable[[], bool] | None = None,
 ) -> None:
     """Set one climate temperature. ``ensure_heat`` leaves off before the set."""
+    if can_heat is not None and not can_heat():
+        return
     if ensure_heat:
         state = hass.states.get(entity_id)
         modes = state.attributes.get(ATTR_HVAC_MODES) if state else None
@@ -108,6 +111,8 @@ async def async_set_temperature(
                 {ATTR_ENTITY_ID: entity_id, ATTR_HVAC_MODE: HVACMode.HEAT},
                 blocking=blocking,
             )
+            if can_heat is not None and not can_heat():
+                return
     await hass.services.async_call(
         CLIMATE_DOMAIN,
         SERVICE_SET_TEMPERATURE,
@@ -134,6 +139,7 @@ async def async_apply_known_setpoint(
     *,
     power: str,
     temperature: float | None,
+    can_heat: Callable[[], bool] | None = None,
 ) -> None:
     """Set reachable climates to one known block. Off, or heat at a temperature.
 
@@ -160,6 +166,7 @@ async def async_apply_known_setpoint(
             target,
             blocking=True,
             ensure_heat=True,
+            can_heat=can_heat,
         ),
         failure="Schedule preview failed for %s",
     )

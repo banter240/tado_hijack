@@ -41,11 +41,13 @@ class _Hold:
         baseline_overlay: bool,
         baseline: tuple[str, float | None] | None,
         until: float,
+        token: int = 0,
     ) -> None:
         self.expected = expected
         self.baseline_overlay = baseline_overlay
         self.baseline = baseline
         self.until = until
+        self.token = token
         self.sent = False
         self.corrected = False
         self.checks = 0
@@ -123,6 +125,10 @@ class LinkedResume:
         self._holds: dict[int, _Hold] = {}
         self._tail_cancel: Callable[[], None] | None = None
         self._tail_due_at: float | None = None
+        self._next_token = 0
+        self._last_token: dict[int, int] = {}
+        # Highest token revoked by a window reopen; older tokens must not resume.
+        self._revoked: dict[int, int] = {}
 
     def delay_s(self) -> float:
         """Seconds before the cloud resume. Missing or junk stays at the default."""
@@ -150,14 +156,29 @@ class LinkedResume:
         for zone_id in list(self._holds):
             self.drop(zone_id)
 
-    def drop(self, zone_id: int) -> None:
+    def drop(self, zone_id: int, *, clear_preview: bool = False) -> None:
         hold = self._holds.pop(zone_id, None)
+        # A resume still queued for this hold must not land once it is gone.
+        self._revoked[zone_id] = max(
+            self._revoked.get(zone_id, 0), self._last_token.get(zone_id, 0)
+        )
         if hold is not None and hold.cancel is not None:
             hold.cancel()
         if not self._holds:
             self._cancel_tail()
         elif hold is not None and hold.tail_due is not None:
             self._ensure_tail()
+        if clear_preview and hold is not None and not hold.sent:
+            optimistic = self._coordinator.optimistic
+            if optimistic.get_zone_overlay(zone_id) is False:
+                optimistic.clear_optimistic("zone", zone_id, "overlay")
+                self._coordinator.async_update_listeners()
+
+    def token_active(self, zone_id: int, token: int) -> bool:
+        """False once the hold that queued a resume was revoked or replaced."""
+        return token > self._revoked.get(zone_id, 0) and token == self._last_token.get(
+            zone_id
+        )
 
     def hold(self, zone_id: int) -> bool:
         """Delay the cloud resume so the bridge upload does not undo it.
@@ -175,11 +196,14 @@ class LinkedResume:
         baseline_overlay, baseline = self._baseline(zone_id)
         delay = self.delay_s()
         wait = delay + _TAIL_S
+        self._next_token += 1
+        self._last_token[zone_id] = self._next_token
         self._holds[zone_id] = _Hold(
             self._expected(zone_id, entity_ids),
             baseline_overlay,
             baseline,
             time.monotonic() + wait,
+            token=self._next_token,
         )
         self._show_schedule(zone_id, wait)
         self._arm(zone_id, delay, self._on_due)
@@ -251,6 +275,7 @@ class LinkedResume:
         self._coordinator._execute_resume_command(
             zone_id,
             grace_period=remaining if remaining > 0 else None,
+            hold_token=None if hold is None else hold.token,
         )
 
     def _cancel_tail(self) -> None:
@@ -273,9 +298,9 @@ class LinkedResume:
             hold.cancel = None
 
         async def _fire(_now: object) -> None:
-            current = self._holds.get(zone_id)
-            if current is not None:
-                current.cancel = None
+            if self._holds.get(zone_id) is not hold:
+                return
+            hold.cancel = None
             await action(zone_id)
 
         hold.cancel = async_call_later(self._coordinator.hass, delay, _fire)
