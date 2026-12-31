@@ -1,3 +1,51 @@
+## [5.15.0-dev.10](https://github.com/banter240/tado_hijack/compare/v5.15.0-dev.9...v5.15.0-dev.10) (2026-12-31)
+
+### 🐛 Bug Fixes
+
+* fix(tadox): detect open windows from a future expiry on X rooms
+
+  The hops rooms poll reports openWindow with activated=false while a
+  detection is still projected to end in the future (projectedExpiry ISO
+  stamp, expiryInSeconds Unix epoch). open_window_detected only read
+  activated, so binary_sensor.cloud_open_window stayed off for the whole
+  detection. Treat a future expiry as open as well.
+
+  The raw openWindow debug line now prints the derived flag (open: ...)
+  instead of the activated field, so one line shows the sensor outcome.
+
+  Fixes #232
+* fix(tadox): keep a single room's timer at the boost temperature
+
+  When the only active heating room is set to the boost temperature with a
+  TIMER termination, the executor inferred quickActions/boost, which carries
+  neither the room ID nor the requested duration. Keep that command on
+  manualControl; explicit house boosts and multi-room folding are unchanged.
+* fix(windows): cancel a delayed linked resume when the window reopens
+
+  A close hands its resume to LinkedResume after the batch flush. Reopening
+  the window before that delayed resume fires turned the room off again while
+  the old hold could still queue a RESUME_SCHEDULE.
+
+  Drop the zone's linked-resume hold when the local off runs. A hold carries
+  a token: the drop revokes it so a resume already queued for it is skipped by
+  the api manager instead of landing after the off, a dispatched timer
+  callback only finishes the hold that armed it, and the optimistic schedule
+  preview shown by the hold is cleared while it was never sent. The token is
+  not persisted with held commands, so a resume restored after a restart is
+  not mistaken for a revoked one.
+
+  Work is tied to its snapshot and epoch: a batch flush that finishes after
+  the window reopened neither records the resume against the new episode nor
+  retries on it, a superseded local restore stops between thermostat calls and
+  skips the recovery capture, and a cached-block paint stops writing once the
+  window reopened.
+* fix(windows): capture schedule while an arrival resume is still pending
+
+  The cloud may still report the room's old manual overlay after a resume
+  was queued or handed to the linked-resume hold. A window opening in that
+  gap captured that stale reading as its pre-state, so the close restored
+  the manual setpoint and never queued a resume (#252).
+
 ## [5.15.0-dev.9](https://github.com/banter240/tado_hijack/compare/v5.15.0-dev.8...v5.15.0-dev.9) (2026-12-28)
 
 ### 🐛 Bug Fixes
