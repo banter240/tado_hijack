@@ -117,6 +117,17 @@ def zone_setting_power_temp(state: Any) -> tuple[str, float | None] | None:
     return power, temperature
 
 
+def termination_kind(termination: Any) -> str | None:
+    """Termination type of an overlay termination: mapping or model attribute."""
+    if isinstance(termination, dict):
+        return termination.get("typeSkillBasedApp") or termination.get("type")
+    if termination is None:
+        return None
+    return getattr(termination, "type_skill_based_app", None) or getattr(
+        termination, "type", None
+    )
+
+
 def parse_heating_power_pct(state: Any) -> float | None:
     """Heating power % from a zone state, None without a reading."""
     activity = getattr(state, "activity_data_points", None)

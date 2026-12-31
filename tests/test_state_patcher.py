@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from custom_components.tado_hijack.helpers.parsers import termination_kind
 from custom_components.tado_hijack.helpers.state_patcher import (
     override_timing_attributes,
 )
@@ -122,3 +123,18 @@ class TestTadoXShapes:
         assert attrs["override_termination"] == "NEXT_TIME_BLOCK"
         assert "override_expires_at" not in attrs
         assert attrs["remaining_time_in_seconds"] == 120
+
+
+class TestTerminationKind:
+    def test_mapping_prefers_type_skill_based_app(self) -> None:
+        assert termination_kind({"typeSkillBasedApp": "TIMER", "type": "X"}) == "TIMER"
+
+    def test_mapping_falls_back_to_type(self) -> None:
+        assert termination_kind({"type": "TIMER"}) == "TIMER"
+
+    def test_object_reads_skill_based_then_type(self) -> None:
+        term = SimpleNamespace(type="MANUAL", type_skill_based_app=None)
+        assert termination_kind(term) == "MANUAL"
+
+    def test_none_is_empty(self) -> None:
+        assert termination_kind(None) is None

@@ -306,6 +306,64 @@ def test_tadox_executor_no_boost_by_default() -> None:
     assert kwargs["is_boost"] is False
 
 
+@pytest.mark.parametrize(
+    "termination",
+    [
+        {"typeSkillBasedApp": "TIMER", "durationInSeconds": 1200},
+        {"type": "TIMER", "durationInSeconds": 1200},
+    ],
+)
+def test_tadox_executor_keeps_single_room_timer_at_boost_temp(
+    termination: dict[str, Any],
+) -> None:
+    """The only heating room's timed setpoint at 25 °C keeps its room and timer."""
+    executor, coord, bridge = _make_executor()
+    coord.get_active_zones.return_value = [3]
+    bridge.async_boost_all = AsyncMock()
+    merged = {
+        "zones": {
+            3: {
+                "setting": {"power": "ON", "temperature": {"celsius": 25.0}},
+                "termination": termination,
+            }
+        },
+        "rollback_zones": {},
+    }
+
+    asyncio.run(executor._execute_zone_actions(merged))
+
+    bridge.async_boost_all.assert_not_awaited()
+    bridge.async_set_manual_control.assert_awaited_once_with(
+        3,
+        25.0,
+        power="ON",
+        termination_type="TIMER",
+        duration_seconds=1200,
+        is_boost=False,
+    )
+
+
+def test_tadox_executor_single_room_manual_at_boost_temp_still_folds() -> None:
+    """A single MANUAL 25 °C command has no timer to lose: house boost stays."""
+    executor, coord, bridge = _make_executor()
+    coord.get_active_zones.return_value = [3]
+    bridge.async_boost_all = AsyncMock()
+    merged = {
+        "zones": {
+            3: {
+                "setting": {"power": "ON", "temperature": {"celsius": 25.0}},
+                "termination": {"typeSkillBasedApp": "MANUAL"},
+            }
+        },
+        "rollback_zones": {},
+    }
+
+    asyncio.run(executor._execute_zone_actions(merged))
+
+    bridge.async_boost_all.assert_awaited_once()
+    bridge.async_set_manual_control.assert_not_awaited()
+
+
 def test_tadox_executor_never_folds_boost_into_quick_action() -> None:
     """S1 regression: isBoost zones keep their per-room manualControl.
 

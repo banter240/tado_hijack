@@ -17,6 +17,7 @@ from ..const import (
 from ..lib.tadox_models import is_hot_water_boost
 from ..models import CommandType, TadoCommand
 from .logging_utils import get_redacted_logger
+from .parsers import termination_kind
 from .state_patcher import active_termination
 
 if TYPE_CHECKING:
@@ -602,14 +603,9 @@ def _is_overlay_redundant(
 
     # A new timer can restart the deadline even if power and setpoint match.
     # Only suppress an overlay when both end conditions are confirmed indefinite.
-    target_termination = zone_data.get("termination", {})
-    target_kind = target_termination.get("typeSkillBasedApp") or target_termination.get(
-        "type"
-    )
-    current_termination = active_termination(state)
-    current_kind = getattr(
-        current_termination, "type_skill_based_app", None
-    ) or getattr(current_termination, "type", None)
+    target_termination = zone_data.get("termination") or {}
+    target_kind = termination_kind(target_termination)
+    current_kind = termination_kind(active_termination(state))
     if (
         target_kind != TERMINATION_MANUAL
         or target_termination.get("durationInSeconds") is not None

@@ -10,6 +10,7 @@ from tadoasync.models import Overlay, Temperature, Termination
 from ..const import TERMINATION_MANUAL, TERMINATION_NEXT_TIME_BLOCK
 from ..lib.tadox_models import HopsTemperature, ManualControlTermination
 from .logging_utils import get_redacted_logger
+from .parsers import termination_kind
 
 _LOGGER = get_redacted_logger(__name__)
 
@@ -58,7 +59,7 @@ def _patch_zone_overlay_tadox(current_state: Any, overlay_data: dict[str, Any]) 
                 current_state.setting.temperature = HopsTemperature(value=val)
 
     # 2. Create Termination
-    type_str = term_d.get("typeSkillBasedApp", "MANUAL")
+    type_str = termination_kind(term_d) or TERMINATION_MANUAL
     # Map Tado API "TIMER" -> Tado X "TIMER" (same string)
     remaining = None
     if type_str == "TIMER" and "durationInSeconds" in term_d:
@@ -92,7 +93,7 @@ def _patch_zone_overlay_v3(current_state: Any, overlay_data: dict[str, Any]) -> 
                 )
 
     term_obj = Termination(
-        type=term_d.get("typeSkillBasedApp", "MANUAL"),
+        type=termination_kind(term_d) or TERMINATION_MANUAL,
         type_skill_based_app=term_d.get("typeSkillBasedApp"),
         projected_expiry=None,
     )

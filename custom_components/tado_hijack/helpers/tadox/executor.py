@@ -5,7 +5,13 @@ from __future__ import annotations
 from collections.abc import Callable, Coroutine
 from typing import TYPE_CHECKING, Any
 
-from ...const import BOOST_MODE_TEMP, POWER_OFF, POWER_ON, TEMP_TOLERANCE
+from ...const import (
+    BOOST_MODE_TEMP,
+    POWER_OFF,
+    POWER_ON,
+    TEMP_TOLERANCE,
+    TERMINATION_TIMER,
+)
 from ...lib.tadox_api import TadoXApi
 from ...lib.tadox_models import auto_adaptation_enabled, fold_written_flow_temp
 from ..executor_base import TadoExecutorBase
@@ -13,6 +19,7 @@ from ..logging_utils import get_redacted_logger
 from ..optimistic_manager import ZoneOverlayFields
 from ..overlay_power import resolve_overlay_power
 from ..overlay_validator import validate_tadox_termination_type
+from ..parsers import termination_kind
 
 if TYPE_CHECKING:
     from ...coordinator import TadoDataUpdateCoordinator
@@ -265,6 +272,13 @@ class TadoXExecutor(TadoExecutorBase):
             self._covered_by_quick_action(data, "boost_all")
             for data in real_zones.values()
         ):
+            # A house boost carries no room ID and no duration: for one room it
+            # saves no call and silently drops the requested timer.
+            if len(real_zones) == 1 and all(
+                termination_kind((data or {}).get("termination")) == TERMINATION_TIMER
+                for data in real_zones.values()
+            ):
+                return None
             return "boost_all"
         return None
 
@@ -347,12 +361,8 @@ class TadoXExecutor(TadoExecutorBase):
 
                 is_boost = bool((data.get("setting") or {}).get("isBoost"))
 
-                termination = data.get("termination", {})
-                termination_type = (
-                    termination.get("typeSkillBasedApp")
-                    or termination.get("type")
-                    or "MANUAL"
-                )
+                termination = data.get("termination") or {}
+                termination_type = termination_kind(termination) or "MANUAL"
                 if not validate_tadox_termination_type(termination_type)[0]:
                     _LOGGER.warning(
                         "Tado X: termination type %s rejected by manualControl, falling back to MANUAL",
