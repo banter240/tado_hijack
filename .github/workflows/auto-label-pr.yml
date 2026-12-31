@@ -1,0 +1,140 @@
+# Sync type:* and gen:* labels with the pull request template checkboxes
+# ("Type of Change", "Affected Generation(s)"). Checking a box adds its
+# label; unchecking removes it again. Only the mapped labels are managed.
+name: Auto-assign pull request labels
+
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  pull-requests: write
+  issues: write
+
+jobs:
+  apply-pull-request-labels:
+    name: Apply type/gen labels
+    runs-on: ubuntu-latest
+    steps:
+      - name: Extract labels from pull request body
+        id: extract
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          body_lc=$(printf '%s' "$BODY" | tr '[:upper:]' '[:lower:]')
+
+          for section_name in "type of change:types" "affected generation:gen"; do
+            name=${section_name%%:*}
+            key=${section_name##*:}
+            if printf '%s' "$body_lc" | grep -qF "## $name"; then
+              echo "${key}_section=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "${key}_section=false" >> "$GITHUB_OUTPUT"
+            fi
+          done
+
+          section() {
+            printf '%s' "$body_lc" | awk -v name="$1" '
+              index($0, "## ") == 1 && index($0, name) { capture=1; next }
+              capture && index($0, "## ") == 1 { exit }
+              capture { print }
+            '
+          }
+
+          checked() {
+            printf '%s\n' "$1" | grep -E '^- \[x\]' || true
+          }
+
+          LABELS=""
+
+          type_items=$(checked "$(section 'type of change')")
+          case "$type_items" in
+            *"bug fix"*)       LABELS="$LABELS type:bug" ;;
+          esac
+          case "$type_items" in
+            *"new feature"*)   LABELS="$LABELS type:feature" ;;
+          esac
+          case "$type_items" in
+            *"refactor / cleanup"*|*"refactor/cleanup"*) LABELS="$LABELS type:chore" ;;
+          esac
+          case "$type_items" in
+            *"documentation"*) LABELS="$LABELS type:documentation" ;;
+          esac
+          case "$type_items" in
+            *"ci / tooling"*|*"ci/tooling"*) LABELS="$LABELS type:chore" ;;
+          esac
+
+          gen_items=$(checked "$(section 'affected generation')")
+          case "$gen_items" in
+            *"all / not generation-specific"*) LABELS="$LABELS gen:all" ;;
+          esac
+          case "$gen_items" in
+            *"v2 - gw bridge"*) LABELS="$LABELS gen:tado-v2" ;;
+          esac
+          case "$gen_items" in
+            *"v3 classic"*) LABELS="$LABELS gen:tado-v3" ;;
+          esac
+          case "$gen_items" in
+            *"tado x"*) LABELS="$LABELS gen:tado-x" ;;
+          esac
+
+          LABELS=$(printf '%s' "$LABELS" | xargs)
+          echo "labels=$LABELS" >> "$GITHUB_OUTPUT"
+          echo "Matched labels: '$LABELS'"
+
+      - name: Sync labels
+        if: steps.extract.outputs.types_section == 'true' || steps.extract.outputs.gen_section == 'true'
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const GROUPS = {
+              types: ['type:bug', 'type:feature', 'type:documentation', 'type:chore'],
+              gen: ['gen:all', 'gen:tado-v2', 'gen:tado-v3', 'gen:tado-x'],
+            };
+            const wanted = new Set(
+              process.env.PR_LABELS.split(/\s+/)
+                .map((name) => name.trim())
+                .filter(Boolean)
+            );
+            const current = context.payload.pull_request.labels.map(
+              (label) => label.name
+            );
+            // A missing section means the body is not the template: leave its labels alone.
+            const managed = new Set(
+              Object.entries(GROUPS)
+                .filter(([group]) => process.env[`${group.toUpperCase()}_SECTION`] === 'true')
+                .flatMap(([, names]) => names)
+            );
+            const toAdd = [...wanted].filter((name) => !current.includes(name));
+            const toRemove = current.filter(
+              (name) => managed.has(name) && !wanted.has(name)
+            );
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            if (toAdd.length) {
+              await github.rest.issues.addLabels({
+                owner,
+                repo,
+                issue_number,
+                labels: toAdd,
+              });
+            }
+            for (const name of toRemove) {
+              try {
+                await github.rest.issues.removeLabel({
+                  owner,
+                  repo,
+                  issue_number,
+                  name,
+                });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+              }
+            }
+            core.info(
+              `Added: ${toAdd.join(', ') || 'none'}; removed: ${toRemove.join(', ') || 'none'}`
+            );
+        env:
+          PR_LABELS: ${{ steps.extract.outputs.labels }}
+          TYPES_SECTION: ${{ steps.extract.outputs.types_section }}
+          GEN_SECTION: ${{ steps.extract.outputs.gen_section }}
