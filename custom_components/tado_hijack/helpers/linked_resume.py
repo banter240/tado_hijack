@@ -180,6 +180,10 @@ class LinkedResume:
             zone_id
         )
 
+    def holds(self, zone_id: int) -> bool:
+        """True while a resume for this zone is delayed or still being confirmed."""
+        return zone_id in self._holds
+
     def hold(self, zone_id: int) -> bool:
         """Delay the cloud resume so the bridge upload does not undo it.
 

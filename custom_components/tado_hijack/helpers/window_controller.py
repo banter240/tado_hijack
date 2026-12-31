@@ -48,6 +48,7 @@ from ..const import (
     WINDOW_SENSOR_NONE,
     WINDOW_SENSOR_SENTINELS,
 )
+from ..models import CommandType
 from .local_climate import (
     async_apply_available,
     async_set_off,
@@ -780,6 +781,18 @@ class WindowController:
         timeout_s = self._coordinator.get_open_window_timeout_seconds(zone_id)
         return float(timeout_s) if timeout_s > 0 else None
 
+    def _resume_pending(self, zone_id: int) -> bool:
+        """True while a resume for this zone is queued or held for confirmation.
+
+        The cloud may still report the old manual overlay until the next
+        poll; that stale reading must not turn a resumed zone into a manual
+        pre-state (#252).
+        """
+        if self._coordinator.linked_resume.holds(zone_id):
+            return True
+        command = self._coordinator.api_manager.pending_command(f"zone_{zone_id}")
+        return command is not None and command.cmd_type == CommandType.RESUME_SCHEDULE
+
     def _capture_pre_state(
         self, zone_id: int, *, assume_schedule: bool
     ) -> _WindowPreState:
@@ -788,7 +801,9 @@ class WindowController:
         if coord.data is not None:
             states = getattr(coord.data, "zone_states", None) or {}
             state = states.get(str(zone_id))
-        schedule = zone_follows_cloud_schedule(coord, zone_id)
+        schedule = zone_follows_cloud_schedule(coord, zone_id) or self._resume_pending(
+            zone_id
+        )
         if assume_schedule:
             # Already open at startup: the live state may be our own previous off.
             schedule = True
