@@ -234,7 +234,7 @@ class TadoXMapper:
         """
         if _LOGGER.isEnabledFor(logging.DEBUG):
             _LOGGER.debug(
-                "Raw rooms openWindow for room %s: %s (activated: %s)",
+                "Raw rooms openWindow for room %s: %s (open: %s)",
                 state.room_id,
                 state.open_window,
                 state.open_window_detected,

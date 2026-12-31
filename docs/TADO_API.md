@@ -641,9 +641,10 @@ so both generations expose the same attributes:
 - HopsTemperature.celsius: wraps .value so code expecting .celsius works.
 - TadoXZoneState.current_temp: extracts temperature from nested model.
 - TadoXZoneState.overlay_active: infers manual override state.
-- TadoXZoneState.open_window_detected: reads openWindow.activated. The raw
-  field is typed Any, so pydantic keeps it a plain dict; the getter handles
-  the dict and an object form.
+- TadoXZoneState.open_window_detected: open while openWindow.activated is
+  true or its projectedExpiry (ISO) / expiryInSeconds (Unix epoch, despite
+  the name) is still in the future. The raw field is typed Any, so pydantic
+  keeps it a plain dict; the getter handles the dict and an object form.
 
 The classic ZoneState carries an `openWindowDetected` flag that tadoasync drops (no field alias, and its resolver conflates non-None with True), so the client enforces the exact bool from the raw `zoneStates` payload after `update_zone_data`. A classic zone also signals an active Auto-Assist session by attaching the `openWindow` object to the zone state, which tadoasync lifts into open_window_attr. The cloud_open_window sensor therefore duck-types: open_window_detected (X and raw classic flag) or open_window_attr is not None (classic session). On classic, the tracker in `helpers/cloud_open_window.py` wraps the raw flag with the configured hold timeout.
 

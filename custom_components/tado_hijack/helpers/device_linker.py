@@ -32,6 +32,7 @@ from .device_link import (
 from .logging_utils import get_redacted_logger
 from .tadov3.device_link import matches_serial as matches_homekit
 from .tadox.device_link import matches_serial as matches_matter
+from .utils import field_value
 
 _LOGGER = get_redacted_logger(__name__)
 
@@ -138,8 +139,8 @@ def update_serial_aliases(devices_meta: Mapping[Any, Any]) -> None:
     """
     aliases: dict[str, str] = {}
     for device in devices_meta.values():
-        long = _field(device, "serial_no")
-        short = _field(device, "short_serial_no")
+        long = field_value(device, "serial_no")
+        short = field_value(device, "short_serial_no")
         if not isinstance(long, str) or not isinstance(short, str):
             continue
         long_serial, short_serial = normalize_serial(long), normalize_serial(short)
@@ -304,10 +305,6 @@ def _add_serial(found: set[str], raw: object) -> None:
         found.add(serial)
 
 
-def _field(item: object, name: str) -> object:
-    return item.get(name) if isinstance(item, dict) else getattr(item, name, None)
-
-
 def _live_zone_ids(zones_meta: Mapping[Any, Any]) -> set[int] | None:
     """Cloud zone ids plus the rooms this integration creates itself."""
     cloud: set[int] = set()
@@ -331,12 +328,12 @@ def _live_serials(
         _add_serial(found, key)
         devices.append(device)
     for zone in zones_meta.values():
-        nested = _field(zone, "devices")
+        nested = field_value(zone, "devices")
         if isinstance(nested, list | tuple):
             devices.extend(nested)
     for device in devices:
-        _add_serial(found, _field(device, "serial_no"))
-        _add_serial(found, _field(device, "short_serial_no"))
+        _add_serial(found, field_value(device, "serial_no"))
+        _add_serial(found, field_value(device, "short_serial_no"))
     return found or None
 
 

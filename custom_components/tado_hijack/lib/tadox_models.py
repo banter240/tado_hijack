@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
 from ..const import CAPABILITY_INSIDE_TEMP, SERIAL_SHORT_LENGTH
+from ..helpers.utils import field_value
 
 # --- Helper for nested activityDataPoints (v3 compatibility) ---
 
@@ -137,6 +139,38 @@ class ManualControlTermination(BaseModel):
 # --- Implementation for Rooms (Operational) ---
 
 
+# expiryInSeconds carries a Unix epoch despite its name.
+_UNIX_EPOCH_FLOOR = 1_000_000_000
+
+
+def _parse_expiry(value: Any) -> datetime | None:
+    """Expiry as UTC. An ISO stamp without zone is taken as UTC."""
+    if isinstance(value, int | float) and value > _UNIX_EPOCH_FLOOR:
+        return datetime.fromtimestamp(value, UTC)
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _open_window_active(ow: Any) -> bool:
+    """Open while activated, or while the projected expiry is still ahead.
+
+    A room reports openWindow with activated=False while a detection is
+    projected to end in the future; the expiry is what says it is open (#232).
+    """
+    if field_value(ow, "activated"):
+        return True
+    now = datetime.now(UTC)
+    return any(
+        (expiry := _parse_expiry(field_value(ow, key))) is not None and expiry > now
+        for key in ("projectedExpiry", "expiryInSeconds")
+    )
+
+
 class TadoXZoneState(BaseModel):
     """Standardized Tado X Zone State matching v3 naming and structure."""
 
@@ -184,16 +218,8 @@ class TadoXZoneState(BaseModel):
 
     @property
     def open_window_detected(self) -> bool:
-        """Return whether an open window is detected."""
-        if ow := self.open_window:
-            # open_window is typed Any, so pydantic keeps a plain dict here.
-            return (
-                bool(ow.get("activated", False))
-                if isinstance(ow, dict)
-                else bool(getattr(ow, "activated", False))
-            )
-        else:
-            return False
+        """Return whether an open window is detected (#232)."""
+        return _open_window_active(ow) if (ow := self.open_window) else False
 
     @property
     def overlay_active(self) -> bool:

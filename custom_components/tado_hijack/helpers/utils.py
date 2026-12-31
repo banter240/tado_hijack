@@ -3,6 +3,12 @@
 from __future__ import annotations
 
 import random
+from typing import Any
+
+
+def field_value(item: Any, name: str) -> Any:
+    """Read one field from a dict or an attribute object."""
+    return item.get(name) if isinstance(item, dict) else getattr(item, name, None)
 
 
 def apply_jitter(value: float, percent: float) -> float:

@@ -63,7 +63,7 @@ def test_missing_field_is_logged_as_none(caplog: pytest.LogCaptureFixture) -> No
 
     asyncio.run(mapper.async_fetch_zones())
 
-    assert "Raw rooms openWindow for room 3: None (activated: False)" in caplog.text
+    assert "Raw rooms openWindow for room 3: None (open: False)" in caplog.text
 
 
 def test_debug_off_logs_nothing(caplog: pytest.LogCaptureFixture) -> None:
