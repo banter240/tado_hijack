@@ -449,6 +449,7 @@ class OfflineFallback:
             entity_ids,
             power=span.power,
             temperature=span.temperature,
+            can_heat=self._coordinator.window_controller.episode_guard(zone_id),
         )
         return True
 

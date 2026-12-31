@@ -18,6 +18,7 @@ import pytest
 
 import custom_components.tado_hijack.helpers.linked_resume as lr
 from custom_components.tado_hijack.const import DEFAULT_LINKED_RESUME_DELAY_S
+from custom_components.tado_hijack.helpers.optimistic_manager import OptimisticManager
 from custom_components.tado_hijack.helpers.window_controller import WindowController
 
 
@@ -106,6 +107,7 @@ def test_window_off_cancels_only_its_own_linked_resume(
     _with_timer(coord, monkeypatch)
     tracker = lr.LinkedResume(coord)
     coord.linked_resume = tracker
+    coord.optimistic = OptimisticManager()
     windows = WindowController(coord)
     monkeypatch.setattr(windows, "_local_entity_ids", lambda z: ["climate.kitchen"])
     monkeypatch.setattr(windows, "_schedule_persist", lambda: None)
@@ -118,11 +120,96 @@ def test_window_off_cancels_only_its_own_linked_resume(
         assert tracker.hold(1)
         assert tracker.hold(2)
         await windows._async_handle_open(1, startup=False)
+        assert coord.optimistic.get_zone_overlay(1) is None
+        assert coord.optimistic.get_zone_overlay(2) is False
         await tracker._on_due(2)
 
     asyncio.run(_run())
     off.assert_awaited_once_with(1)
     assert object.__getattribute__(coord, "_test_sent") == [2]
+
+
+def test_dispatched_callback_cannot_advance_a_replacement_hold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cancelling a timer need not retract a callback already dispatched."""
+    coord = _linked_coord(monkeypatch)
+    later = MagicMock()
+    monkeypatch.setattr(lr, "async_call_later", later)
+    tracker = lr.LinkedResume(coord)
+
+    assert tracker.hold(1)
+    old = later.call_args.args[2]
+    tracker.drop(1)
+    assert tracker.hold(1)
+    new = later.call_args.args[2]
+    asyncio.run(old(None))
+    assert object.__getattribute__(coord, "_test_sent") == []
+    asyncio.run(new(None))
+    assert object.__getattribute__(coord, "_test_sent") == [1]
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_reopen_during_flush_keeps_the_new_pause(
+    monkeypatch: pytest.MonkeyPatch, failed: bool
+) -> None:
+    """Finishing an earlier close cannot release or retry over a later open."""
+    coord = _linked_coord(monkeypatch)
+    coord.optimistic = OptimisticManager()
+    windows = WindowController(coord)
+    monkeypatch.setattr(windows, "_local_entity_ids", lambda z: ["climate.kitchen"])
+    monkeypatch.setattr(windows, "_schedule_persist", lambda: None)
+    monkeypatch.setattr(windows, "_arm_batch", lambda: None)
+    monkeypatch.setattr(windows, "_async_local_off", AsyncMock())
+    monkeypatch.setattr(windows, "zone_window_guards_writes", lambda z: True)
+
+    async def _reopen(zone_id: int) -> None:
+        await windows._async_handle_open(zone_id, startup=False)
+        if failed:
+            raise RuntimeError("interrupted resume")
+
+    coord.async_set_zone_auto = _reopen
+
+    async def _run() -> None:
+        await windows._async_handle_open(1, startup=True)
+        await windows._async_resume(1, still_open=False)
+        assert windows._snaps[1].pending == "resume"
+        await windows._async_flush()
+        assert windows._hold_active(1)
+        assert windows._snaps[1].pending is None
+        # A real timeout must still work with the contact open.
+        await windows._async_resume(1, still_open=True)
+        assert windows._snaps[1].pending == "resume"
+
+    asyncio.run(_run())
+
+
+def test_reopen_stops_local_restore_between_service_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An intervening local off must be the last command to both TRVs."""
+    coord = _linked_coord(monkeypatch)
+    ids = ["climate.first", "climate.second"]
+    coord.hass.states = {
+        eid: SimpleNamespace(state="off", attributes={"hvac_modes": ["heat", "off"]})
+        for eid in ids
+    }
+    windows = WindowController(coord)
+    monkeypatch.setattr(windows, "_local_entity_ids", lambda z: ids)
+    monkeypatch.setattr(windows, "_schedule_persist", lambda: None)
+    monkeypatch.setattr(windows, "_async_local_off", AsyncMock())
+    calls: list[tuple[str, str]] = []
+
+    async def _call(
+        domain: str, name: str, data: dict[str, Any], **kwargs: Any
+    ) -> None:
+        calls.append((name, data["entity_id"]))
+        if len(calls) == 1:
+            await windows._async_handle_open(1, startup=False)
+
+    coord.hass.services.async_call = _call
+    asyncio.run(windows._async_local_temperature(1, 20.0))
+    assert calls == [("set_hvac_mode", ids[0])]
 
 
 def test_expired_hold_without_send_warns(

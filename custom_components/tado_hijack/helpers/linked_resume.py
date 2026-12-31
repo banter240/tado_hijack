@@ -150,7 +150,7 @@ class LinkedResume:
         for zone_id in list(self._holds):
             self.drop(zone_id)
 
-    def drop(self, zone_id: int) -> None:
+    def drop(self, zone_id: int, *, clear_preview: bool = False) -> None:
         hold = self._holds.pop(zone_id, None)
         if hold is not None and hold.cancel is not None:
             hold.cancel()
@@ -158,6 +158,11 @@ class LinkedResume:
             self._cancel_tail()
         elif hold is not None and hold.tail_due is not None:
             self._ensure_tail()
+        if clear_preview and hold is not None and not hold.sent:
+            optimistic = self._coordinator.optimistic
+            if optimistic.get_zone_overlay(zone_id) is False:
+                optimistic.clear_optimistic("zone", zone_id, "overlay")
+                self._coordinator.async_update_listeners()
 
     def hold(self, zone_id: int) -> bool:
         """Delay the cloud resume so the bridge upload does not undo it.
@@ -273,9 +278,9 @@ class LinkedResume:
             hold.cancel = None
 
         async def _fire(_now: object) -> None:
-            current = self._holds.get(zone_id)
-            if current is not None:
-                current.cancel = None
+            if self._holds.get(zone_id) is not hold:
+                return
+            hold.cancel = None
             await action(zone_id)
 
         hold.cancel = async_call_later(self._coordinator.hass, delay, _fire)
