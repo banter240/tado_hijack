@@ -28,6 +28,7 @@ from .command_merger import (
 from .executor_unified import TadoUnifiedExecutor
 from .logging_utils import get_redacted_logger
 from .utils import apply_jitter
+from .zone_utils import ZONE_QUEUE_PREFIX
 
 if TYPE_CHECKING:
     from ..coordinator import TadoDataUpdateCoordinator
@@ -221,7 +222,7 @@ class TadoApiManager:
         """
         # Zone overlay/resume commands protect overlay state. Tado X keeps
         # the overlay timer on manual_control_termination, not overlay.
-        if key.startswith("zone_"):
+        if key.startswith(ZONE_QUEUE_PREFIX):
             return {
                 "overlay",
                 "overlay_active",
@@ -309,7 +310,7 @@ class TadoApiManager:
         return {
             int(cmd.zone_id)
             for key, cmd in self._action_queue.items()
-            if key.startswith("zone_") and cmd.zone_id is not None
+            if key.startswith(ZONE_QUEUE_PREFIX) and cmd.zone_id is not None
         }
 
     def hold_commands(self, batch: list[tuple[str, TadoCommand]]) -> None:

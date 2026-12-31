@@ -58,7 +58,7 @@ from .local_climate import (
 )
 from .logging_utils import get_redacted_logger
 from .optimistic_manager import ZoneOverlayFields
-from .zone_utils import zone_follows_cloud_schedule
+from .zone_utils import zone_follows_cloud_schedule, zone_queue_key
 
 if TYPE_CHECKING:
     from ..coordinator import TadoDataUpdateCoordinator
@@ -790,7 +790,7 @@ class WindowController:
         """
         if self._coordinator.linked_resume.holds(zone_id):
             return True
-        command = self._coordinator.api_manager.pending_command(f"zone_{zone_id}")
+        command = self._coordinator.api_manager.pending_command(zone_queue_key(zone_id))
         return command is not None and command.cmd_type == CommandType.RESUME_SCHEDULE
 
     def _capture_pre_state(

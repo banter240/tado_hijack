@@ -28,6 +28,7 @@ from homeassistant.util.unit_conversion import PowerConverter
 
 from ..models import CommandType, TadoCommand
 from .overlay_power import resolve_ac_power_request
+from .zone_utils import zone_queue_key
 
 if TYPE_CHECKING:
     from ..coordinator import TadoDataUpdateCoordinator
@@ -387,7 +388,7 @@ class AcPowerFeedback:
             return None
         api_manager = getattr(self._coordinator, "api_manager", None)
         command = (
-            api_manager.pending_command(f"zone_{zone_id}")
+            api_manager.pending_command(zone_queue_key(zone_id))
             if api_manager is not None
             else None
         )

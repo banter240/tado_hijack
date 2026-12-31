@@ -52,7 +52,7 @@ from .tadov3.capabilities import (
     dump_classic_capabilities,
     load_classic_capabilities,
 )
-from .zone_utils import get_zone_type
+from .zone_utils import get_zone_type, zone_queue_key
 
 _LOGGER = get_redacted_logger(__name__)
 
@@ -618,7 +618,7 @@ class TadoDataManager:
 
         pending_keys = self.coordinator.api_manager.pending_keys
         for zone_id, new_state in states.items():
-            zone_key = f"zone_{zone_id}"
+            zone_key = zone_queue_key(zone_id)
             if zone_key not in pending_keys:
                 self.coordinator.data.zone_states[zone_id] = new_state
             elif existing_state := self.coordinator.data.zone_states.get(zone_id):
@@ -685,8 +685,8 @@ class TadoDataManager:
             for zid in states:
                 key = str(zid)
                 if (
-                    f"zone_{key}" not in pending_before
-                    and f"zone_{key}" not in pending_after
+                    zone_queue_key(key) not in pending_before
+                    and zone_queue_key(key) not in pending_after
                     and revisions.get(key, 0) == self._zone_mode_revision.get(key, 0)
                 ):
                     self._zone_fetched_at[key] = started

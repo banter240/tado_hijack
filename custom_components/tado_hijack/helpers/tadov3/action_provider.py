@@ -18,6 +18,7 @@ from ..logging_utils import get_redacted_logger
 from ..optimistic_manager import ZoneOverlayFields
 from ..overlay_builder import build_overlay_data
 from ..state_patcher import patch_zone_overlay, patch_zone_resume
+from ..zone_utils import zone_queue_key
 
 if TYPE_CHECKING:
     from ...coordinator import TadoDataUpdateCoordinator
@@ -54,7 +55,7 @@ class TadoV3ActionProvider(TadoActionProvider):
             self.coordinator.offline_fallback.remember_schedule(zone_id)
 
             self.coordinator.api_manager.queue_command(
-                f"zone_{zone_id}",
+                zone_queue_key(zone_id),
                 TadoCommand(
                     CommandType.RESUME_SCHEDULE,
                     zone_id=zone_id,
@@ -130,7 +131,7 @@ class TadoV3ActionProvider(TadoActionProvider):
             )
 
             self.coordinator.api_manager.queue_command(
-                f"zone_{zone_id}",
+                zone_queue_key(zone_id),
                 TadoCommand(
                     CommandType.SET_OVERLAY,
                     zone_id=zone_id,
@@ -217,7 +218,7 @@ class TadoV3ActionProvider(TadoActionProvider):
         self.coordinator.async_update_listeners()
 
         self.coordinator.api_manager.queue_command(
-            f"zone_{zone_id}",
+            zone_queue_key(zone_id),
             TadoCommand(
                 CommandType.SET_OVERLAY,
                 zone_id=zone_id,

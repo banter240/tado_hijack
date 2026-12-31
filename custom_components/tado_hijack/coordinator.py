@@ -203,7 +203,11 @@ from .helpers.timetable import (
 )
 from .helpers.utils import apply_jitter
 from .helpers.window_controller import WindowController
-from .helpers.zone_utils import get_zone_type, open_window_timeout_seconds
+from .helpers.zone_utils import (
+    get_zone_type,
+    open_window_timeout_seconds,
+    zone_queue_key,
+)
 from .lib.patches import get_handler
 from .lib.tadox_api import TadoXApi
 from .models import CommandType, RateLimit, TadoCommand, TadoData
@@ -1372,7 +1376,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
             zone_id, power=power, temperature=temperature
         )
         self.api_manager.queue_command(
-            f"zone_{zone_id}",
+            zone_queue_key(zone_id),
             TadoCommand(
                 CommandType.SET_OVERLAY,
                 zone_id=zone_id,
@@ -1407,7 +1411,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
         self.async_update_listeners()
         self.offline_fallback.remember_schedule(zone_id)
         self.api_manager.queue_command(
-            f"zone_{zone_id}",
+            zone_queue_key(zone_id),
             TadoCommand(
                 CommandType.RESUME_SCHEDULE,
                 zone_id=zone_id,
@@ -3115,7 +3119,7 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
             zone_id, power=power, temperature=temperature
         )
         self.api_manager.queue_command(
-            f"zone_{zone_id}",
+            zone_queue_key(zone_id),
             TadoCommand(
                 CommandType.SET_OVERLAY,
                 zone_id=zone_id,

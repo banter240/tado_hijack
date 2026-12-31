@@ -25,7 +25,11 @@ from .entity import (
 from .helpers.entity_setup import async_setup_generic_platform
 from .helpers.logging_utils import get_redacted_logger
 from .helpers.state_patcher import override_timing_attributes
-from .helpers.zone_utils import cloud_zone_data_is_live, zone_states_max_age_s
+from .helpers.zone_utils import (
+    cloud_zone_data_is_live,
+    zone_queue_key,
+    zone_states_max_age_s,
+)
 from .models import TadoEntityDefinition
 
 if TYPE_CHECKING:
@@ -150,9 +154,10 @@ class TadoGenericZoneSensor(TadoZoneEntity, TadoGenericEntityMixin, SensorEntity
     @property
     def _cloud_mode_usable(self) -> bool:
         """The zone's cloud mode is trustworthy right now."""
-        return (
-            f"zone_{self._zone_id}" not in self.coordinator.api_manager.pending_keys
-            and cloud_zone_data_is_live(self.coordinator, self._zone_id)
+        return zone_queue_key(
+            self._zone_id
+        ) not in self.coordinator.api_manager.pending_keys and cloud_zone_data_is_live(
+            self.coordinator, self._zone_id
         )
 
     @property

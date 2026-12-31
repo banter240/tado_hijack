@@ -22,7 +22,12 @@ from .optimistic_manager import ZoneOverlayFields
 from .overlay_power import map_magic_temp_to_power
 from .parsers import zone_setting_power_temp
 from .schedule import cached_current_span
-from .zone_utils import known_zone_power_temp, local_heating_zone, same_setpoint
+from .zone_utils import (
+    known_zone_power_temp,
+    local_heating_zone,
+    same_setpoint,
+    zone_queue_key,
+)
 
 if TYPE_CHECKING:
     from ..coordinator import TadoDataUpdateCoordinator
@@ -234,7 +239,7 @@ class LinkedResume:
                 sent=hold.sent,
                 corrected=hold.corrected,
                 expired=now >= hold.until,
-                pending=f"zone_{zone_id}" in pending,
+                pending=zone_queue_key(zone_id) in pending,
                 overlay=_overlay_active(state),
                 matches_expected=reading is not None
                 and _matches(reading, hold.expected),
@@ -377,7 +382,7 @@ class LinkedResume:
             self._ensure_tail()
             return
         pending = self._coordinator.api_manager.pending_keys
-        blocked = [zone_id for zone_id in due if f"zone_{zone_id}" in pending]
+        blocked = [zone_id for zone_id in due if zone_queue_key(zone_id) in pending]
         if ready := [zone_id for zone_id in due if zone_id not in blocked]:
             try:
                 await self._coordinator.data_manager._fetch_zones(time.monotonic())

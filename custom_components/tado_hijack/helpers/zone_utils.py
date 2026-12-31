@@ -29,6 +29,14 @@ if TYPE_CHECKING:
 # The cached week is not part of this: resume paints it when it is already loaded.
 _CLOUD_CLIMATE_TYPES = frozenset({ZONE_TYPE_HEATING, ZONE_TYPE_AIR_CONDITIONING})
 
+# Prefix of the queue key for a zone's overlay or resume command.
+ZONE_QUEUE_PREFIX = "zone_"
+
+
+def zone_queue_key(zone_id: int | str) -> str:
+    """Debounce/queue key for a zone overlay or resume command."""
+    return f"{ZONE_QUEUE_PREFIX}{zone_id}"
+
 
 @dataclass(frozen=True)
 class TadoUnifiedZone:
