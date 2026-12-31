@@ -123,6 +123,14 @@ class OfflineFallback:
         """Keep a resume until the cloud call lands or calls have to wait."""
         self._pending[zone_id] = (_MODE_SCHEDULE, None, None)
 
+    def discard_resume(self, zone_id: int) -> None:
+        """Forget a pending resume, keeping manual work and other rooms."""
+        pending = self._pending.get(zone_id)
+        if pending is not None and pending[0] == _MODE_SCHEDULE:
+            del self._pending[zone_id]
+        if self._mode.get(zone_id) == _MODE_SCHEDULE:
+            self._dirty.discard(zone_id)
+
     def remember_manual(
         self,
         zone_id: int,
@@ -278,7 +286,7 @@ class OfflineFallback:
         _LOGGER.info("Tado cloud is back. Flushing %d offline zone(s)", len(dirty))
         try:
             for zone_id in dirty:
-                if zone_id in held:
+                if zone_id in held or zone_id not in self._dirty:
                     continue
                 if modes.get(zone_id) == _MODE_MANUAL:
                     power, temperature = manuals.get(zone_id, (POWER_ON, None))
@@ -444,14 +452,15 @@ class OfflineFallback:
             zone_id,
             "off" if span.power == POWER_OFF else span.temperature,
         )
+        current = self._coordinator.window_controller.episode_guard(zone_id)
         await async_apply_known_setpoint(
             self._coordinator.hass,
             entity_ids,
             power=span.power,
             temperature=span.temperature,
-            can_heat=self._coordinator.window_controller.episode_guard(zone_id),
+            can_heat=current,
         )
-        return True
+        return current()
 
     async def _async_apply_zone(self, zone_id: int) -> None:
         """Paint one heating zone. Hot water has nothing local to paint."""

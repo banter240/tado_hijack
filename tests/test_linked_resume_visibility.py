@@ -19,6 +19,7 @@ import pytest
 import custom_components.tado_hijack.helpers.linked_resume as lr
 from custom_components.tado_hijack.const import DEFAULT_LINKED_RESUME_DELAY_S
 from custom_components.tado_hijack.helpers.api_manager import TadoApiManager
+from custom_components.tado_hijack.helpers.offline_fallback import OfflineFallback
 from custom_components.tado_hijack.helpers.optimistic_manager import OptimisticManager
 from custom_components.tado_hijack.helpers.window_controller import WindowController
 from custom_components.tado_hijack.models import CommandType, TadoCommand
@@ -340,3 +341,39 @@ def test_persisted_resume_drops_hold_token(
     api._persist_held()
 
     assert updates[0][0]["data"] is None
+
+
+@pytest.mark.parametrize("reopen_first", [True, False])
+def test_reopen_drops_offline_resume_for_one_room(
+    monkeypatch: pytest.MonkeyPatch, reopen_first: bool
+) -> None:
+    """A cancelled command must not return after a quota or connection failure."""
+    coord = _linked_coord(monkeypatch)
+    _with_timer(coord, monkeypatch)
+    tracker = lr.LinkedResume(coord)
+    windows = _window_controller(coord, tracker, monkeypatch)
+    monkeypatch.setattr(windows, "_async_local_off", AsyncMock())
+    fallback = coord.offline_fallback = OfflineFallback(coord)
+    coord.api_manager.held_zone_ids.return_value = set()
+    coord.data_manager.schedule_blocks_cache = {}
+    coord._is_tadox_hot_water_zone.return_value = False
+    coord.async_set_zone_auto = AsyncMock()
+    monkeypatch.setattr(fallback, "async_apply_entered", AsyncMock())
+
+    async def _run() -> None:
+        jobs: list[Any] = []
+        coord.hass.async_create_task.side_effect = jobs.append
+        for zone_id in (1, 2):
+            assert tracker.hold(zone_id)
+            await tracker._on_due(zone_id)
+            fallback.remember_schedule(zone_id)
+        if reopen_first:
+            await windows._async_handle_open(1, startup=False)
+        fallback.note_quota_exhausted()
+        await asyncio.gather(*jobs)
+        if not reopen_first:
+            await windows._async_handle_open(1, startup=False)
+        await fallback.async_flush()
+
+    asyncio.run(_run())
+    coord.async_set_zone_auto.assert_awaited_once_with(2)
