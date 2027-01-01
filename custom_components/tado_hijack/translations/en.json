@@ -1164,11 +1164,11 @@
         },
         "blocks": {
           "name": "Blocks",
-          "description": "List of start, end, temperature, power, and mode. Must cover 00:00-24:00; gaps are filled as OFF. AC blocks in DRY or FAN mode need no temperature. Tado X hot water is power ON or OFF and has no temperature."
+          "description": "List of start, end, temperature, power, and mode. Must cover 00:00-24:00; gaps are filled as OFF. AC blocks in AUTO, DRY, or FAN mode need no temperature; COOL and HEAT need one and keep their mode. Tado X hot water is power ON or OFF and has no temperature."
         },
         "schedule_entity": {
           "name": "Schedule helper",
-          "description": "Home Assistant schedule entity used instead of blocks. Extra data: temperature, power."
+          "description": "Home Assistant schedule entity used instead of blocks. Extra data: temperature, power, mode."
         },
         "geolocation_override": {
           "name": "Ignore away mode",

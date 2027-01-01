@@ -260,9 +260,10 @@ ZONE_TYPE_HEATING: Final = "HEATING"
 ZONE_TYPE_HOT_WATER: Final = "HOT_WATER"
 ZONE_TYPE_AIR_CONDITIONING: Final = "AIR_CONDITIONING"
 
-# AC modes: DRY and FAN run without a target temperature, COOL and HEAT need one.
-AC_MODES_NO_TEMP: Final = frozenset({"DRY", "FAN"})
-AC_MODES_NEED_TEMP: Final = frozenset({"COOL", "HEAT"})
+# AC modes: AUTO, DRY and FAN run without a target temperature, COOL and HEAT need one.
+AC_MODES: Final = ("AUTO", "COOL", "DRY", "FAN", "HEAT")
+AC_MODES_NO_TEMP: Final = frozenset({"AUTO", "DRY", "FAN"})
+AC_MODES_NEED_TEMP: Final = frozenset(AC_MODES) - AC_MODES_NO_TEMP
 
 # Classic v2 active timetable (GET/PUT zones/{id}/schedule/activeTimetable).
 # Per zone, classic only. Tado X has no switch; the week is seven weekdays.

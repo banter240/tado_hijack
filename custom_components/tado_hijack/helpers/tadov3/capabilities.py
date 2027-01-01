@@ -11,9 +11,10 @@ from typing import Any
 
 from tadoasync.models import Capabilities
 
+from ...const import AC_MODES as AC_MODE_NAMES
 from ..model_aliases import with_api_aliases
 
-AC_MODES: tuple[str, ...] = ("auto", "cool", "dry", "fan", "heat")
+AC_MODES: tuple[str, ...] = tuple(mode.lower() for mode in AC_MODE_NAMES)
 
 
 def _raw_mode(payload: dict[str, Any], mode: str) -> Any:

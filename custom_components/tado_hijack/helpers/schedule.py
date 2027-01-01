@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 from homeassistant.util import dt as dt_util
 
 from ..const import (
+    AC_MODES,
     AC_MODES_NO_TEMP,
     CONF_PLAN_REFRESH_MAX_AGE_S,
     CONF_REFRESH_PLANS_AFTER_RESET,
@@ -205,12 +206,12 @@ def _canonical_block(
     return block
 
 
-def _temperature_free_mode(raw: Any) -> str | None:
-    """Normalized AC mode that needs no temperature, or None for anything else."""
+def _ac_mode(raw: Any) -> str | None:
+    """Normalized AC mode from a block setting, or None when absent/unknown."""
     if raw is None:
         return None
     mode = str(raw).strip().upper()
-    return mode if mode in AC_MODES_NO_TEMP else None
+    return mode if mode in AC_MODES else None
 
 
 def parse_blocks(
@@ -221,8 +222,9 @@ def parse_blocks(
 ) -> list[dict[str, Any]]:
     """Normalize a service block list to canonical minutes/power/temp.
 
-    ON blocks in an AC mode that runs without a target temperature are
-    accepted; the zone type is checked by ``ensure_zone_can_run_modes``.
+    ON blocks in an AC mode that runs without a target temperature (AUTO,
+    DRY, FAN) are accepted; the zone type is checked by
+    ``ensure_zone_can_run_modes``.
     """
     if not raw_blocks:
         raise ValueError("blocks must contain at least one entry.")
@@ -239,16 +241,18 @@ def parse_blocks(
             end_min = MINUTES_PER_DAY
         power_raw = raw.get("power")
         temperature = raw.get("temperature")
-        mode = _temperature_free_mode(raw.get("mode"))
+        mode = _ac_mode(raw.get("mode"))
         if power_raw is None:
-            power = POWER_ON if temperature is not None else POWER_OFF
+            power = (
+                POWER_ON if (temperature is not None or mode is not None) else POWER_OFF
+            )
         else:
             power = str(power_raw).strip().upper()
             if power not in {POWER_ON, POWER_OFF}:
                 raise ValueError("Block power must be ON or OFF.")
         if power == POWER_ON:
             if temperature is None:
-                if require_temperature and mode is None:
+                if require_temperature and mode not in AC_MODES_NO_TEMP:
                     raise ValueError("ON blocks need a temperature.")
             else:
                 temperature = float(temperature)
@@ -809,11 +813,11 @@ def _append_api_block(
     if end_min == 0 and start_min > 0:
         end_min = MINUTES_PER_DAY
     power = str(setting.get("power") or POWER_OFF).upper()
-    mode = _temperature_free_mode(setting.get("mode"))
+    mode = _ac_mode(setting.get("mode"))
     temperature = None
     if power == POWER_ON:
         temperature = _block_temperature(setting, temperature_key)
-        if temperature is None and require_temperature and mode is None:
+        if temperature is None and require_temperature and mode not in AC_MODES_NO_TEMP:
             return
     else:
         mode = None
