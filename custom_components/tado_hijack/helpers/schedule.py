@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 from homeassistant.util import dt as dt_util
 
 from ..const import (
+    AC_MODES_NO_TEMP,
     CONF_PLAN_REFRESH_MAX_AGE_S,
     CONF_REFRESH_PLANS_AFTER_RESET,
     DEFAULT_PLAN_REFRESH_MAX_AGE_S,
@@ -190,14 +191,26 @@ def _canonical_block(
     power: str,
     temperature: float | None,
     geolocation_override: bool,
+    mode: str | None = None,
 ) -> dict[str, Any]:
-    return {
+    block: dict[str, Any] = {
         "start_min": start_min,
         "end_min": end_min,
         "power": power,
         "temperature": temperature,
         "geolocation_override": geolocation_override,
     }
+    if mode is not None:
+        block["mode"] = mode
+    return block
+
+
+def _temperature_free_mode(raw: Any) -> str | None:
+    """Normalized AC mode that needs no temperature, or None for anything else."""
+    if raw is None:
+        return None
+    mode = str(raw).strip().upper()
+    return mode if mode in AC_MODES_NO_TEMP else None
 
 
 def parse_blocks(
@@ -206,7 +219,11 @@ def parse_blocks(
     *,
     require_temperature: bool = True,
 ) -> list[dict[str, Any]]:
-    """Normalize a service block list to canonical minutes/power/temp."""
+    """Normalize a service block list to canonical minutes/power/temp.
+
+    ON blocks in an AC mode that runs without a target temperature are
+    accepted; the zone type is checked by ``ensure_zone_can_run_modes``.
+    """
     if not raw_blocks:
         raise ValueError("blocks must contain at least one entry.")
 
@@ -222,6 +239,7 @@ def parse_blocks(
             end_min = MINUTES_PER_DAY
         power_raw = raw.get("power")
         temperature = raw.get("temperature")
+        mode = _temperature_free_mode(raw.get("mode"))
         if power_raw is None:
             power = POWER_ON if temperature is not None else POWER_OFF
         else:
@@ -230,7 +248,7 @@ def parse_blocks(
                 raise ValueError("Block power must be ON or OFF.")
         if power == POWER_ON:
             if temperature is None:
-                if require_temperature:
+                if require_temperature and mode is None:
                     raise ValueError("ON blocks need a temperature.")
             else:
                 temperature = float(temperature)
@@ -238,11 +256,26 @@ def parse_blocks(
                     temperature = None
         else:
             temperature = None
+            mode = None
         geo = raw.get("geolocation_override", default_geolocation_override)
         parsed.append(
-            _canonical_block(start_min, end_min, power, temperature, bool(geo))
+            _canonical_block(start_min, end_min, power, temperature, bool(geo), mode)
         )
     return parsed
+
+
+def ensure_zone_can_run_modes(
+    blocks: list[dict[str, Any]], *, zone_type: str, generation: str
+) -> None:
+    """Reject AC modes where the zone cannot use them.
+
+    Classic only has AC zones; Tado X rooms carry the mode in the Hops
+    setting themselves, so the mode is accepted as reported.
+    """
+    if generation == GEN_X or zone_type == ZONE_TYPE_AIR_CONDITIONING:
+        return
+    if any(block.get("mode") for block in blocks):
+        raise ValueError("AC modes need an air-conditioning zone.")
 
 
 def ensure_full_day(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -292,7 +325,8 @@ def blocks_from_schedule_state(
 ) -> list[dict[str, Any]]:
     """Build canonical blocks from a Home Assistant schedule entity.
 
-    Helper gaps are filled with power OFF. Extra data uses temperature / power.
+    Helper gaps are filled with power OFF. Extra data uses temperature, power
+    and mode.
     """
     raw_segments: list[dict[str, Any]] = []
     for ha_day in ha_days:
@@ -310,6 +344,7 @@ def blocks_from_schedule_state(
                     "end": entry.get("to", entry.get("end")),
                     "temperature": data.get("temperature"),
                     "power": data.get("power"),
+                    "mode": data.get("mode"),
                     "geolocation_override": data.get(
                         "geolocation_override", default_geolocation_override
                     ),
@@ -474,8 +509,11 @@ def build_classic_blocks(
             "type": setting_type,
             "power": block["power"],
         }
-        if block["power"] == POWER_ON and block["temperature"] is not None:
-            setting["temperature"] = {"celsius": block["temperature"]}
+        if block["power"] == POWER_ON:
+            if block["temperature"] is not None:
+                setting["temperature"] = {"celsius": block["temperature"]}
+            if block.get("mode"):
+                setting["mode"] = block["mode"]
         payload.append(
             {
                 "dayType": day_type,
@@ -493,8 +531,11 @@ def build_x_payload(day_type: str, blocks: list[dict[str, Any]]) -> dict[str, An
     day_schedule: list[dict[str, Any]] = []
     for block in blocks:
         setting: dict[str, Any] = {"power": block["power"]}
-        if block["power"] == POWER_ON and block["temperature"] is not None:
-            setting["temperature"] = {"value": block["temperature"]}
+        if block["power"] == POWER_ON:
+            if block["temperature"] is not None:
+                setting["temperature"] = {"value": block["temperature"]}
+            if block.get("mode"):
+                setting["mode"] = block["mode"]
         day_schedule.append(
             {
                 "start": format_hhmm(
@@ -658,6 +699,8 @@ def blocks_as_service(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
             item["power"] = POWER_ON
         else:
             item["power"] = POWER_OFF
+        if block["power"] == POWER_ON and block.get("mode"):
+            item["mode"] = block["mode"]
         if block.get("geolocation_override"):
             item["geolocation_override"] = True
         payload.append(item)
@@ -766,13 +809,16 @@ def _append_api_block(
     if end_min == 0 and start_min > 0:
         end_min = MINUTES_PER_DAY
     power = str(setting.get("power") or POWER_OFF).upper()
+    mode = _temperature_free_mode(setting.get("mode"))
     temperature = None
     if power == POWER_ON:
         temperature = _block_temperature(setting, temperature_key)
-        if temperature is None and require_temperature:
+        if temperature is None and require_temperature and mode is None:
             return
+    else:
+        mode = None
     days.setdefault(day_type, []).append(
-        _canonical_block(start_min, end_min, power, temperature, geo)
+        _canonical_block(start_min, end_min, power, temperature, geo, mode)
     )
 
 
@@ -868,6 +914,7 @@ class PlanSpan(NamedTuple):
     end: datetime
     power: str
     temperature: float | None
+    mode: str | None = None
 
 
 def iter_plan_blocks(
@@ -916,11 +963,13 @@ def iter_plan_blocks(
                 if end_at <= range_start or start_at >= range_end:
                     continue
                 temperature = block.get("temperature")
+                mode = block.get("mode")
                 yield PlanSpan(
                     start_at,
                     end_at,
                     str(power),
                     None if temperature is None else float(temperature),
+                    str(mode) if mode else None,
                 )
         day += timedelta(days=1)
 
@@ -987,10 +1036,10 @@ def next_block_start(
     )
 
 
-def _setting_key(span: PlanSpan) -> tuple[str, float | None]:
+def _setting_key(span: PlanSpan) -> tuple[str, float | None, str | None]:
     if span.power != POWER_ON:
-        return (POWER_OFF, None)
-    return (POWER_ON, span.temperature)
+        return (POWER_OFF, None, None)
+    return (POWER_ON, span.temperature, span.mode)
 
 
 def _span_at(spans: list[PlanSpan], now: datetime) -> PlanSpan | None:
@@ -1020,7 +1069,7 @@ def next_setting_change(
     now: datetime,
     timetable_type: str | None = None,
 ) -> PlanSpan | None:
-    """Next block whose power or temperature differs from the block covering now."""
+    """Next block whose power, temperature or AC mode differs from the current."""
     spans = _spans_from(days, now, timetable_type)
     current = _span_at(spans, now)
     if current is None:
@@ -1035,8 +1084,8 @@ def next_setting_change(
 
 
 def plan_span_mode(span: PlanSpan) -> str:
-    """Sensor mode for a plan block. Cache has power, not an AC mode."""
-    return "HEATING" if span.power == POWER_ON else "OFF"
+    """Sensor mode for a plan block: the AC mode when stored, else HEATING."""
+    return "OFF" if span.power != POWER_ON else span.mode or "HEATING"
 
 
 def plan_span_temperature(span: PlanSpan) -> float | None:

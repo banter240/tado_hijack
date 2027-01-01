@@ -167,6 +167,7 @@ from .helpers.schedule import (
     build_x_hot_water_payload,
     build_x_payload,
     ensure_full_day,
+    ensure_zone_can_run_modes,
     ha_days_for_tado_day,
     next_block_start,
     parse_blocks,
@@ -2417,6 +2418,11 @@ class TadoDataUpdateCoordinator(OffsetCalSchedulerMixin, DataUpdateCoordinator[A
                     geolocation_override=geolocation_override,
                     reuse_blocks=shared_blocks,
                     require_temperature=not power_only,
+                )
+                ensure_zone_can_run_modes(
+                    canonical,
+                    zone_type=setting_type,
+                    generation=self.generation,
                 )
                 payload: dict[str, Any] | list[dict[str, Any]]
                 if power_only:

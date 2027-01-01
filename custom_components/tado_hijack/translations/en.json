@@ -1164,7 +1164,7 @@
         },
         "blocks": {
           "name": "Blocks",
-          "description": "List of start, end, temperature, and power. Must cover 00:00-24:00; gaps are filled as OFF. Tado X hot water is power ON or OFF and has no temperature."
+          "description": "List of start, end, temperature, power, and mode. Must cover 00:00-24:00; gaps are filled as OFF. AC blocks in DRY or FAN mode need no temperature. Tado X hot water is power ON or OFF and has no temperature."
         },
         "schedule_entity": {
           "name": "Schedule helper",

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..const import AC_MODES_NEED_TEMP
+
 TADOX_TERMINATION_TYPES = frozenset({"MANUAL", "TIMER", "NEXT_TIME_BLOCK"})
 
 
@@ -62,8 +64,7 @@ def validate_overlay_payload(
                     False,
                     f"mode required for AIR_CONDITIONING with power=ON (Payload settings: {setting.keys()})",
                 )
-            # Temperature is only strictly required for COOL and HEAT
-            if mode in ("COOL", "HEAT") and not has_temp:
+            if mode in AC_MODES_NEED_TEMP and not has_temp:
                 return (
                     False,
                     f"temperature (celsius) required for AIR_CONDITIONING in {mode} mode",

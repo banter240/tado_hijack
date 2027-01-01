@@ -764,9 +764,9 @@ Zone-level controls. Many of these are cloud-only features that HomeKit does not
 | `binary_sensor.mold_risk` | Binary Sensor | local | **Climate:** `ON` when mold risk is `medium` or `high`. Ideal for automations and alerts. |
 | `sensor.indoor_absolute_humidity` | Sensor | local | **Climate:** Indoor absolute humidity (g/m³). Shown when _Outdoor Weather Entity_ is configured. |
 | `binary_sensor.ventilation_recommended` | Binary Sensor | local | **Climate:** `ON` when indoor AH exceeds outdoor AH by ≥ threshold — opening windows reduces moisture. Shown when _Outdoor Weather Entity_ is configured. |
-| `sensor.next_schedule_change` | Sensor | local | **Planning:** When the cached week next changes power or temperature. Same cache as the calendar. |
+| `sensor.next_schedule_change` | Sensor | local | **Planning:** When the cached week next changes power, temperature, or AC mode. Same cache as the calendar. |
 | `sensor.next_schedule_temp` | Sensor | local | **Planning:** Temperature at that change. Unknown when the next change is off or has no temperature. |
-| `sensor.next_schedule_mode` | Sensor | local | **Planning:** `HEATING` or `OFF` at that change. |
+| `sensor.next_schedule_mode` | Sensor | local | **Planning:** `HEATING`, the stored AC mode (`DRY` or `FAN`), or `OFF` at that change. |
 | `sensor.next_time_block_start` | Sensor | local | **Planning:** Start of the next block, including a block with the same setting. |
 | `button.resume_schedule` | Button | cloud | Force resume schedule (stateless). **Supports heating and AC zones** (all generations). |
 | `attribute.auto_target_temperature` | Metadata | local | **Transparency:** Current schedule setpoint visible in attributes during `auto` mode (Hijack heating and AC climates; not on the hot-water entity). |
