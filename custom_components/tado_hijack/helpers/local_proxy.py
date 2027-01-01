@@ -14,69 +14,35 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.components.binary_sensor import DOMAIN as BINARY_SENSOR_DOMAIN
 from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.components.button import DOMAIN as BUTTON_DOMAIN
-from homeassistant.components.button import SERVICE_PRESS, ButtonEntity
-from homeassistant.components.climate import (
-    ATTR_CURRENT_HUMIDITY,
-    ATTR_CURRENT_TEMPERATURE,
-    ATTR_FAN_MODE,
-    ATTR_FAN_MODES,
-    ATTR_HUMIDITY,
-    ATTR_HVAC_ACTION,
-    ATTR_HVAC_MODE,
-    ATTR_HVAC_MODES,
-    ATTR_MAX_HUMIDITY,
-    ATTR_MAX_TEMP,
-    ATTR_MIN_HUMIDITY,
-    ATTR_MIN_TEMP,
-    ATTR_PRESET_MODE,
-    ATTR_PRESET_MODES,
-    ATTR_SWING_HORIZONTAL_MODE,
-    ATTR_SWING_HORIZONTAL_MODES,
-    ATTR_SWING_MODE,
-    ATTR_SWING_MODES,
-    ATTR_TARGET_TEMP_HIGH,
-    ATTR_TARGET_TEMP_LOW,
-    ATTR_TARGET_TEMP_STEP,
-    SERVICE_SET_FAN_MODE,
-    SERVICE_SET_HUMIDITY,
-    SERVICE_SET_HVAC_MODE,
-    SERVICE_SET_PRESET_MODE,
-    SERVICE_SET_SWING_HORIZONTAL_MODE,
-    SERVICE_SET_SWING_MODE,
-    SERVICE_SET_TEMPERATURE,
-    ClimateEntity,
-    ClimateEntityFeature,
-    HVACAction,
-    HVACMode,
-)
+from homeassistant.components.button import ButtonEntity
 from homeassistant.components.climate import (
     DOMAIN as CLIMATE_DOMAIN,
+)
+from homeassistant.components.climate import (
+    ClimateEntity,
+    ClimateEntityCapabilityAttribute,
+    ClimateEntityFeature,
+    ClimateEntityStateAttribute,
+    HVACAction,
+    HVACMode,
 )
 from homeassistant.components.climate.const import (
     DEFAULT_MAX_HUMIDITY,
     DEFAULT_MIN_HUMIDITY,
 )
 from homeassistant.components.number import (
-    ATTR_MAX,
-    ATTR_MIN,
-    ATTR_STEP,
-    ATTR_VALUE,
-    NumberEntity,
-)
-from homeassistant.components.number import (
     DOMAIN as NUMBER_DOMAIN,
 )
 from homeassistant.components.number import (
-    SERVICE_SET_VALUE as NUMBER_SET_VALUE,
-)
-from homeassistant.components.select import (
-    ATTR_OPTION,
-    ATTR_OPTIONS,
-    SERVICE_SELECT_OPTION,
-    SelectEntity,
+    NumberEntity,
+    NumberEntityCapabilityAttribute,
 )
 from homeassistant.components.select import (
     DOMAIN as SELECT_DOMAIN,
+)
+from homeassistant.components.select import (
+    SelectEntity,
+    SelectEntityCapabilityAttribute,
 )
 from homeassistant.components.sensor import DOMAIN as SENSOR_DOMAIN
 from homeassistant.components.sensor import (
@@ -113,9 +79,12 @@ from homeassistant.util import slugify
 from homeassistant.util.dt import parse_date, parse_datetime
 
 from ..const import (
+    ATTR_HVAC_MODE,
     DEVICE_TYPE_MAP,
     DOMAIN,
     POWER_OFF,
+    SERVICE_SET_HVAC_MODE,
+    SERVICE_SET_TEMPERATURE,
     TEMP_MAX_PROXY,
     TEMP_MIN_PROXY,
     bridge_display_name,
@@ -607,12 +576,16 @@ class TadoLocalClimateProxy(
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         attrs = super().extra_state_attributes
-        attrs.pop(ATTR_HVAC_MODES, None)
+        attrs.pop(ClimateEntityCapabilityAttribute.HVAC_MODES, None)
         return attrs
 
     def _source_modes(self) -> list[HVACMode]:
         state = self._source()
-        raw = state.attributes.get(ATTR_HVAC_MODES) if state else None
+        raw = (
+            state.attributes.get(ClimateEntityCapabilityAttribute.HVAC_MODES)
+            if state
+            else None
+        )
         return deduped_hvac_modes(raw)
 
     @property
@@ -632,7 +605,11 @@ class TadoLocalClimateProxy(
     @property
     def hvac_modes(self) -> list[HVACMode]:
         state = self._source()
-        raw = state.attributes.get(ATTR_HVAC_MODES) if state else None
+        raw = (
+            state.attributes.get(ClimateEntityCapabilityAttribute.HVAC_MODES)
+            if state
+            else None
+        )
         return proxy_hvac_modes(
             raw,
             add_auto=cloud_climate_can_follow_schedule(
@@ -643,7 +620,11 @@ class TadoLocalClimateProxy(
     @property
     def hvac_action(self) -> HVACAction | None:
         state = self._source()
-        raw = state.attributes.get(ATTR_HVAC_ACTION) if state else None
+        raw = (
+            state.attributes.get(ClimateEntityStateAttribute.HVAC_ACTION)
+            if state
+            else None
+        )
         known = state is not None and state.state not in _SKIP
         coordinator = self.tado_coordinator
         interval = coordinator.update_interval
@@ -660,7 +641,9 @@ class TadoLocalClimateProxy(
 
     @property
     def native_current_temperature(self) -> float | None:
-        return _float_attr(self._source(), ATTR_CURRENT_TEMPERATURE)
+        return _float_attr(
+            self._source(), ClimateEntityStateAttribute.CURRENT_TEMPERATURE
+        )
 
     _null_target_logged: bool = False
 
@@ -688,43 +671,53 @@ class TadoLocalClimateProxy(
 
     @property
     def native_target_temperature_high(self) -> float | None:
-        return _float_attr(self._source(), ATTR_TARGET_TEMP_HIGH)
+        return _float_attr(self._source(), ClimateEntityStateAttribute.TARGET_TEMP_HIGH)
 
     @property
     def native_target_temperature_low(self) -> float | None:
-        return _float_attr(self._source(), ATTR_TARGET_TEMP_LOW)
+        return _float_attr(self._source(), ClimateEntityStateAttribute.TARGET_TEMP_LOW)
 
     @property
     def current_humidity(self) -> float | None:
-        return _float_attr(self._source(), ATTR_CURRENT_HUMIDITY)
+        return _float_attr(self._source(), ClimateEntityStateAttribute.CURRENT_HUMIDITY)
 
     @property
     def target_humidity(self) -> float | None:
-        return _float_attr(self._source(), ATTR_HUMIDITY)
+        return _float_attr(self._source(), ClimateEntityStateAttribute.TARGET_HUMIDITY)
 
     @property
     def min_humidity(self) -> float:
         return _float_attr_default(
-            self._source(), ATTR_MIN_HUMIDITY, DEFAULT_MIN_HUMIDITY
+            self._source(),
+            ClimateEntityCapabilityAttribute.MIN_HUMIDITY,
+            DEFAULT_MIN_HUMIDITY,
         )
 
     @property
     def max_humidity(self) -> float:
         return _float_attr_default(
-            self._source(), ATTR_MAX_HUMIDITY, DEFAULT_MAX_HUMIDITY
+            self._source(),
+            ClimateEntityCapabilityAttribute.MAX_HUMIDITY,
+            DEFAULT_MAX_HUMIDITY,
         )
 
     @property
     def min_temp(self) -> float:
-        return _float_attr_default(self._source(), ATTR_MIN_TEMP, TEMP_MIN_PROXY)
+        return _float_attr_default(
+            self._source(), ClimateEntityCapabilityAttribute.MIN_TEMP, TEMP_MIN_PROXY
+        )
 
     @property
     def max_temp(self) -> float:
-        return _float_attr_default(self._source(), ATTR_MAX_TEMP, TEMP_MAX_PROXY)
+        return _float_attr_default(
+            self._source(), ClimateEntityCapabilityAttribute.MAX_TEMP, TEMP_MAX_PROXY
+        )
 
     @property
     def target_temperature_step(self) -> float | None:
-        return _float_attr(self._source(), ATTR_TARGET_TEMP_STEP)
+        return _float_attr(
+            self._source(), ClimateEntityCapabilityAttribute.TARGET_TEMP_STEP
+        )
 
     @property
     def native_temperature_unit(self) -> str:
@@ -747,35 +740,39 @@ class TadoLocalClimateProxy(
 
     @property
     def fan_mode(self) -> str | None:
-        return _str_attr(self._source(), ATTR_FAN_MODE)
+        return _str_attr(self._source(), ClimateEntityStateAttribute.FAN_MODE)
 
     @property
     def fan_modes(self) -> list[str] | None:
-        return _list_attr(self._source(), ATTR_FAN_MODES)
+        return _list_attr(self._source(), ClimateEntityCapabilityAttribute.FAN_MODES)
 
     @property
     def swing_mode(self) -> str | None:
-        return _str_attr(self._source(), ATTR_SWING_MODE)
+        return _str_attr(self._source(), ClimateEntityStateAttribute.SWING_MODE)
 
     @property
     def swing_modes(self) -> list[str] | None:
-        return _list_attr(self._source(), ATTR_SWING_MODES)
+        return _list_attr(self._source(), ClimateEntityCapabilityAttribute.SWING_MODES)
 
     @property
     def swing_horizontal_mode(self) -> str | None:
-        return _str_attr(self._source(), ATTR_SWING_HORIZONTAL_MODE)
+        return _str_attr(
+            self._source(), ClimateEntityStateAttribute.SWING_HORIZONTAL_MODE
+        )
 
     @property
     def swing_horizontal_modes(self) -> list[str] | None:
-        return _list_attr(self._source(), ATTR_SWING_HORIZONTAL_MODES)
+        return _list_attr(
+            self._source(), ClimateEntityCapabilityAttribute.SWING_HORIZONTAL_MODES
+        )
 
     @property
     def preset_mode(self) -> str | None:
-        return _str_attr(self._source(), ATTR_PRESET_MODE)
+        return _str_attr(self._source(), ClimateEntityStateAttribute.PRESET_MODE)
 
     @property
     def preset_modes(self) -> list[str] | None:
-        return _list_attr(self._source(), ATTR_PRESET_MODES)
+        return _list_attr(self._source(), ClimateEntityCapabilityAttribute.PRESET_MODES)
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
         data = {key: value for key, value in kwargs.items() if value is not None}
@@ -820,34 +817,44 @@ class TadoLocalClimateProxy(
             )
             return
         await self._async_call(
-            CLIMATE_DOMAIN, SERVICE_SET_HVAC_MODE, {ATTR_HVAC_MODE: hvac_mode}
+            CLIMATE_DOMAIN,
+            SERVICE_SET_HVAC_MODE,
+            {ATTR_HVAC_MODE: hvac_mode},
         )
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
         await self._async_call(
-            CLIMATE_DOMAIN, SERVICE_SET_FAN_MODE, {ATTR_FAN_MODE: fan_mode}
+            CLIMATE_DOMAIN,
+            "set_fan_mode",
+            {"fan_mode": fan_mode},
         )
 
     async def async_set_swing_mode(self, swing_mode: str) -> None:
         await self._async_call(
-            CLIMATE_DOMAIN, SERVICE_SET_SWING_MODE, {ATTR_SWING_MODE: swing_mode}
+            CLIMATE_DOMAIN,
+            "set_swing_mode",
+            {"swing_mode": swing_mode},
         )
 
     async def async_set_swing_horizontal_mode(self, swing_horizontal_mode: str) -> None:
         await self._async_call(
             CLIMATE_DOMAIN,
-            SERVICE_SET_SWING_HORIZONTAL_MODE,
-            {ATTR_SWING_HORIZONTAL_MODE: swing_horizontal_mode},
+            "set_swing_horizontal_mode",
+            {"swing_horizontal_mode": swing_horizontal_mode},
         )
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
         await self._async_call(
-            CLIMATE_DOMAIN, SERVICE_SET_PRESET_MODE, {ATTR_PRESET_MODE: preset_mode}
+            CLIMATE_DOMAIN,
+            "set_preset_mode",
+            {"preset_mode": preset_mode},
         )
 
     async def async_set_humidity(self, humidity: int) -> None:
         await self._async_call(
-            CLIMATE_DOMAIN, SERVICE_SET_HUMIDITY, {ATTR_HUMIDITY: humidity}
+            CLIMATE_DOMAIN,
+            "set_humidity",
+            {"humidity": humidity},
         )
 
     async def async_turn_on(self, **kwargs: Any) -> None:
@@ -902,7 +909,7 @@ class TadoLocalButtonProxy(TadoLocalProxyBase, ButtonEntity):
     """Copy of a local button."""
 
     async def async_press(self) -> None:
-        await self._async_call(BUTTON_DOMAIN, SERVICE_PRESS, {})
+        await self._async_call(BUTTON_DOMAIN, "press", {})
 
 
 class TadoLocalNumberProxy(TadoLocalProxyBase, NumberEntity):
@@ -914,18 +921,24 @@ class TadoLocalNumberProxy(TadoLocalProxyBase, NumberEntity):
 
     @property
     def native_min_value(self) -> float:
-        return _float_attr_default(self._source(), ATTR_MIN, 0.0)
+        return _float_attr_default(
+            self._source(), NumberEntityCapabilityAttribute.MIN, 0.0
+        )
 
     @property
     def native_max_value(self) -> float:
-        return _float_attr_default(self._source(), ATTR_MAX, 100.0)
+        return _float_attr_default(
+            self._source(), NumberEntityCapabilityAttribute.MAX, 100.0
+        )
 
     @property
     def native_step(self) -> float:
-        return _float_attr_default(self._source(), ATTR_STEP, 1.0)
+        return _float_attr_default(
+            self._source(), NumberEntityCapabilityAttribute.STEP, 1.0
+        )
 
     async def async_set_native_value(self, value: float) -> None:
-        await self._async_call(NUMBER_DOMAIN, NUMBER_SET_VALUE, {ATTR_VALUE: value})
+        await self._async_call(NUMBER_DOMAIN, "set_value", {"value": value})
 
 
 class TadoLocalSwitchProxy(TadoLocalProxyBase, SwitchEntity):
@@ -953,12 +966,10 @@ class TadoLocalSelectProxy(TadoLocalProxyBase, SelectEntity):
 
     @property
     def options(self) -> list[str]:
-        return _list_attr(self._source(), ATTR_OPTIONS) or []
+        return _list_attr(self._source(), SelectEntityCapabilityAttribute.OPTIONS) or []
 
     async def async_select_option(self, option: str) -> None:
-        await self._async_call(
-            SELECT_DOMAIN, SERVICE_SELECT_OPTION, {ATTR_OPTION: option}
-        )
+        await self._async_call(SELECT_DOMAIN, "select_option", {"option": option})
 
 
 _CLASSES: dict[str, type[TadoLocalProxyBase]] = {

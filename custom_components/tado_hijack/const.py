@@ -367,6 +367,11 @@ RETRY_AFTER_MIN_S: Final = 30
 RETRY_AFTER_MAX_S: Final = 86400  # 24h
 RETRY_AFTER_DEFAULT_S: Final = THROTTLE_RECOVERY_INTERVAL_S
 
+# Shared climate actions. HA 2026.8 has the entity enums but lacks the service enums.
+SERVICE_SET_HVAC_MODE: Final = "set_hvac_mode"
+SERVICE_SET_TEMPERATURE: Final = "set_temperature"
+ATTR_HVAC_MODE: Final = "hvac_mode"
+
 # Service Names
 SERVICE_MANUAL_POLL = "manual_poll"
 SERVICE_RESUME_ALL_SCHEDULES = "resume_all_schedules"
