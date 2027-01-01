@@ -4,16 +4,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from homeassistant.components.climate import (
-    SERVICE_SET_HVAC_MODE,
-    SERVICE_SET_TEMPERATURE,
-)
 from homeassistant.const import (
     ATTR_ENTITY_ID,
     EVENT_CALL_SERVICE,
 )
 from homeassistant.core import CALLBACK_TYPE, Event, callback
 
+from ..const import ATTR_HVAC_MODE, SERVICE_SET_HVAC_MODE, SERVICE_SET_TEMPERATURE
 from .logging_utils import get_redacted_logger
 from .optimistic_manager import ZoneOverlayFields
 
@@ -57,7 +54,7 @@ class TadoEventHandler:
             if isinstance(entity_ids, str):
                 entity_ids = [entity_ids]
 
-            hvac_mode = service_data.get("hvac_mode")
+            hvac_mode = service_data.get(ATTR_HVAC_MODE)
             # A temperature is a setpoint. Auto on that call is the card
             # copying the current mode, not a request to resume the plan.
             resumes = service == SERVICE_SET_HVAC_MODE and hvac_mode == "auto"

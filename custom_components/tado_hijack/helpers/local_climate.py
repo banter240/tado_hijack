@@ -6,14 +6,11 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from homeassistant.components.climate import (
-    ATTR_HVAC_MODE,
-    ATTR_HVAC_MODES,
-    SERVICE_SET_HVAC_MODE,
-    SERVICE_SET_TEMPERATURE,
-    HVACMode,
+    DOMAIN as CLIMATE_DOMAIN,
 )
 from homeassistant.components.climate import (
-    DOMAIN as CLIMATE_DOMAIN,
+    ClimateEntityCapabilityAttribute,
+    HVACMode,
 )
 from homeassistant.const import (
     ATTR_ENTITY_ID,
@@ -23,7 +20,14 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant, State
 
-from ..const import POWER_OFF, POWER_ON, PROTECTION_MODE_TEMP
+from ..const import (
+    ATTR_HVAC_MODE,
+    POWER_OFF,
+    POWER_ON,
+    PROTECTION_MODE_TEMP,
+    SERVICE_SET_HVAC_MODE,
+    SERVICE_SET_TEMPERATURE,
+)
 from .logging_utils import get_redacted_logger
 from .zone_utils import trv_serials
 
@@ -54,7 +58,7 @@ def climate_is_off(state: State | None) -> bool:
     """True when the climate is off, or held at its minimum setpoint."""
     if state is None or state.state in _SKIP:
         return False
-    modes = state.attributes.get(ATTR_HVAC_MODES) or []
+    modes = state.attributes.get(ClimateEntityCapabilityAttribute.HVAC_MODES) or []
     if state.state == HVACMode.OFF:
         return True
     if HVACMode.OFF in modes:
@@ -68,7 +72,11 @@ def climate_is_off(state: State | None) -> bool:
 async def async_set_off(hass: HomeAssistant, entity_id: str, *, blocking: bool) -> None:
     """Turn one climate off. Without an off mode, set its minimum temperature."""
     state = hass.states.get(entity_id)
-    modes = state.attributes.get(ATTR_HVAC_MODES) if state else None
+    modes = (
+        state.attributes.get(ClimateEntityCapabilityAttribute.HVAC_MODES)
+        if state
+        else None
+    )
     if HVACMode.OFF in (modes or []):
         await hass.services.async_call(
             CLIMATE_DOMAIN,
@@ -96,7 +104,11 @@ async def async_set_temperature(
     """Set one climate temperature. ``ensure_heat`` leaves off before the set."""
     if ensure_heat:
         state = hass.states.get(entity_id)
-        modes = state.attributes.get(ATTR_HVAC_MODES) if state else None
+        modes = (
+            state.attributes.get(ClimateEntityCapabilityAttribute.HVAC_MODES)
+            if state
+            else None
+        )
         if (
             state is not None
             and state.state == HVACMode.OFF
