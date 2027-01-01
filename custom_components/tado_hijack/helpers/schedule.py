@@ -33,6 +33,9 @@ if TYPE_CHECKING:
 
     from ..coordinator import TadoDataUpdateCoordinator
 
+# AC modes that run without a target temperature in a schedule block.
+TEMPERATURE_FREE_MODES = frozenset({"DRY", "FAN"})
+
 MIN_BLOCK_MINUTES = 15
 MINUTES_PER_DAY = 1440
 CLOCK_HOURS = 24
@@ -190,14 +193,18 @@ def _canonical_block(
     power: str,
     temperature: float | None,
     geolocation_override: bool,
+    mode: str | None = None,
 ) -> dict[str, Any]:
-    return {
+    block: dict[str, Any] = {
         "start_min": start_min,
         "end_min": end_min,
         "power": power,
         "temperature": temperature,
         "geolocation_override": geolocation_override,
     }
+    if mode is not None:
+        block["mode"] = mode
+    return block
 
 
 def parse_blocks(
@@ -222,6 +229,8 @@ def parse_blocks(
             end_min = MINUTES_PER_DAY
         power_raw = raw.get("power")
         temperature = raw.get("temperature")
+        mode_raw = raw.get("mode")
+        mode = str(mode_raw).strip().upper() if mode_raw is not None else None
         if power_raw is None:
             power = POWER_ON if temperature is not None else POWER_OFF
         else:
@@ -230,7 +239,7 @@ def parse_blocks(
                 raise ValueError("Block power must be ON or OFF.")
         if power == POWER_ON:
             if temperature is None:
-                if require_temperature:
+                if require_temperature and mode not in TEMPERATURE_FREE_MODES:
                     raise ValueError("ON blocks need a temperature.")
             else:
                 temperature = float(temperature)
@@ -240,7 +249,14 @@ def parse_blocks(
             temperature = None
         geo = raw.get("geolocation_override", default_geolocation_override)
         parsed.append(
-            _canonical_block(start_min, end_min, power, temperature, bool(geo))
+            _canonical_block(
+                start_min,
+                end_min,
+                power,
+                temperature,
+                bool(geo),
+                mode if mode in TEMPERATURE_FREE_MODES else None,
+            )
         )
     return parsed
 
@@ -652,6 +668,8 @@ def blocks_as_service(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
             item["temperature"] = _service_number(float(block["temperature"]))
         elif block["power"] == POWER_ON:
             item["power"] = POWER_ON
+            if block.get("mode"):
+                item["mode"] = block["mode"]
         else:
             item["power"] = POWER_OFF
         if block.get("geolocation_override"):
@@ -762,13 +780,26 @@ def _append_api_block(
     if end_min == 0 and start_min > 0:
         end_min = MINUTES_PER_DAY
     power = str(setting.get("power") or POWER_OFF).upper()
+    mode_raw = setting.get("mode")
+    mode = str(mode_raw).strip().upper() if mode_raw is not None else None
     temperature = None
     if power == POWER_ON:
         temperature = _block_temperature(setting, temperature_key)
-        if temperature is None and require_temperature:
+        if (
+            temperature is None
+            and require_temperature
+            and mode not in TEMPERATURE_FREE_MODES
+        ):
             return
     days.setdefault(day_type, []).append(
-        _canonical_block(start_min, end_min, power, temperature, geo)
+        _canonical_block(
+            start_min,
+            end_min,
+            power,
+            temperature,
+            geo,
+            mode if mode in TEMPERATURE_FREE_MODES else None,
+        )
     )
 
 
