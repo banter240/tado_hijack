@@ -880,6 +880,7 @@ class WindowController:
         if local:
             # A previous close may have handed its resume to LinkedResume.
             self._coordinator.linked_resume.drop(zone_id, clear_preview=True)
+            self._coordinator.offline_fallback.discard_resume(zone_id)
             await self._async_local_off(zone_id)
             if self._epoch.get(zone_id) != epoch:
                 return

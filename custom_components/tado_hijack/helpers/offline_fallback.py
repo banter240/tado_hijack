@@ -123,6 +123,19 @@ class OfflineFallback:
         """Keep a resume until the cloud call lands or calls have to wait."""
         self._pending[zone_id] = (_MODE_SCHEDULE, None, None)
 
+    def discard_resume(self, zone_id: int) -> None:
+        """Forget a pending resume, keeping manual work and other rooms."""
+        pending = self._pending.get(zone_id)
+        if pending is not None and pending[0] == _MODE_MANUAL:
+            # Absorb now: a flush racing the queued overlay failure must
+            # still see the manual intent.
+            del self._pending[zone_id]
+            self._absorb(zone_id, pending)
+            return
+        self._pending.pop(zone_id, None)
+        if self._mode.get(zone_id) == _MODE_SCHEDULE:
+            self._dirty.discard(zone_id)
+
     def remember_manual(
         self,
         zone_id: int,
@@ -270,18 +283,18 @@ class OfflineFallback:
         if self._flushing:
             return
         dirty = list(self._dirty)
-        modes = dict(self._mode)
-        manuals = dict(self._manual)
         held = self._coordinator.api_manager.held_zone_ids()
         self._flushing = True
         self._offline = False
         _LOGGER.info("Tado cloud is back. Flushing %d offline zone(s)", len(dirty))
         try:
             for zone_id in dirty:
-                if zone_id in held:
+                # Read live: a plan discard or hand change during the await
+                # must decide what this flush sends.
+                if zone_id in held or zone_id not in self._dirty:
                     continue
-                if modes.get(zone_id) == _MODE_MANUAL:
-                    power, temperature = manuals.get(zone_id, (POWER_ON, None))
+                if self._mode.get(zone_id) == _MODE_MANUAL:
+                    power, temperature = self._manual.get(zone_id, (POWER_ON, None))
                     await self._async_flush_manual(zone_id, power, temperature)
                 else:
                     await self._async_flush_auto(zone_id)
@@ -297,15 +310,21 @@ class OfflineFallback:
 
     def _absorb_pending(self) -> list[int]:
         zone_ids = list(self._pending)
-        for zone_id, (mode, power, temperature) in self._pending.items():
-            self._mode[zone_id] = mode
-            self._dirty.add(zone_id)
-            if mode == _MODE_MANUAL:
-                self._manual[zone_id] = (power or POWER_ON, temperature)
-            else:
-                self._manual.pop(zone_id, None)
+        for zone_id, entry in self._pending.items():
+            self._absorb(zone_id, entry)
         self._pending.clear()
         return zone_ids
+
+    def _absorb(
+        self, zone_id: int, entry: tuple[str, str | None, float | None]
+    ) -> None:
+        mode, power, temperature = entry
+        self._mode[zone_id] = mode
+        self._dirty.add(zone_id)
+        if mode == _MODE_MANUAL:
+            self._manual[zone_id] = (power or POWER_ON, temperature)
+        else:
+            self._manual.pop(zone_id, None)
 
     def _seed(self) -> None:
         """Zones with a loaded plan keep schedule unless a manual overlay is on."""
@@ -444,14 +463,15 @@ class OfflineFallback:
             zone_id,
             "off" if span.power == POWER_OFF else span.temperature,
         )
+        current = self._coordinator.window_controller.episode_guard(zone_id)
         await async_apply_known_setpoint(
             self._coordinator.hass,
             entity_ids,
             power=span.power,
             temperature=span.temperature,
-            can_heat=self._coordinator.window_controller.episode_guard(zone_id),
+            can_heat=current,
         )
-        return True
+        return current()
 
     async def _async_apply_zone(self, zone_id: int) -> None:
         """Paint one heating zone. Hot water has nothing local to paint."""
