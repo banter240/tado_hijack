@@ -1,3 +1,42 @@
+## [5.15.0-dev.11](https://github.com/banter240/tado_hijack/compare/v5.15.0-dev.10...v5.15.0-dev.11) (2027-01-01)
+
+### 🐛 Bug Fixes
+
+* fix(schedule): keep AC DRY and FAN blocks without a temperature
+
+  Classic AC timetables and Hops room schedules contain ON blocks in DRY or
+  FAN mode that carry no target temperature. Parsing skipped them, so the
+  saved plan lost those blocks on every fetch.
+
+  Canonical blocks carry a mode key only for DRY and FAN (ON); it round-trips
+  through blocks_as_service and parse_blocks. The classic and X payload
+  builders emit the mode in the API setting, and the schedule helper path
+  keeps data.mode.
+
+  AC modes and their temperature rule live in one const pair shared with the
+  overlay validator. Parsing accepts what the API reports; the zone gate sits
+  at the write boundary (ensure_zone_can_run_modes), so classic non-AC zones
+  are refused while Tado X rooms and AC zones pass.
+
+  PlanSpan carries the mode, so plan_span_mode reports DRY/FAN instead of
+  HEATING and _setting_key sees a DRY to FAN transition.
+* fix(windows): drop a room's offline resume when its local pause starts
+
+  A window reopen drops the queued linked resume, but OfflineFallback kept
+  its own pending schedule resume for that room. If the cloud or quota fails
+  while the window is open, recovery replays that resume into the open
+  window.
+
+  discard_resume forgets the pending schedule resume and clears the room
+  from the dirty set when it still follows the schedule. A pending manual
+  overlay is promoted to the dirty manual state instead, so a flush racing
+  its queued failure cannot lose it. async_flush skips zones that stopped
+  being dirty before the batch reached them and reads mode and setpoint
+  live, and async_paint_cached_block returns the episode guard result so a
+  stale paint does not mark the zone dirty.
+
+  In-flight requests and startup ordering are left unchanged.
+
 ## [5.15.0-dev.10](https://github.com/banter240/tado_hijack/compare/v5.15.0-dev.9...v5.15.0-dev.10) (2026-12-31)
 
 ### 🐛 Bug Fixes
