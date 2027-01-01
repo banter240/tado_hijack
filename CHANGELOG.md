@@ -1,3 +1,19 @@
+## [5.15.0-dev.12](https://github.com/banter240/tado_hijack/compare/v5.15.0-dev.11...v5.15.0-dev.12) (2027-01-01)
+
+### 🐛 Bug Fixes
+
+* fix(schedule): keep AUTO without a temperature and COOL/HEAT modes
+
+  AUTO runs without a target temperature on a classic AC zone as well, and
+  every reported AC mode belongs on the canonical block so a write sends it
+  back. Keeping the mode for DRY and FAN only dropped it from COOL and HEAT
+  blocks, which turned a round trip into a plain ON block.
+
+  The AC mode list now lives in one const tuple; the capability helper and
+  the schedule helpers derive from it. ON blocks with AUTO, DRY or FAN need
+  no temperature, COOL and HEAT still do, and a block given only a mode is
+  an ON block.
+
 ## [5.15.0-dev.11](https://github.com/banter240/tado_hijack/compare/v5.15.0-dev.10...v5.15.0-dev.11) (2027-01-01)
 
 ### 🐛 Bug Fixes
