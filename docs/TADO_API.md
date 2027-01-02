@@ -694,7 +694,7 @@ Logic:
 
 - The batch must be exactly the active heating rooms.
 - All resume, all off, or all boost (power on, within 0.1°C of 25°C) becomes one of the three `quickActions/*` POSTs above.
-- With only one active heating room, a `TIMER` at the boost temperature stays on `manualControl`. A house boost would lose the duration and save no calls.
+- With only one active heating room, a `TIMER` for OFF or the boost temperature stays on `manualControl`. Both `allOff` and `boost` would drop the duration without saving a call.
 - A room that does not match gets its own `manualControl`.
 
 Saved calls: N to 1 (+ outliers).

@@ -263,6 +263,12 @@ class TadoXExecutor(TadoExecutorBase):
             for data in real_zones.values()
         ):
             return None
+        # Neither allOff nor boost carries a timer or saves a call for one room.
+        if len(real_zones) == 1 and all(
+            termination_kind((data or {}).get("termination")) == TERMINATION_TIMER
+            for data in real_zones.values()
+        ):
+            return None
         if all(
             self._covered_by_quick_action(data, "all_off")
             for data in real_zones.values()
@@ -272,13 +278,6 @@ class TadoXExecutor(TadoExecutorBase):
             self._covered_by_quick_action(data, "boost_all")
             for data in real_zones.values()
         ):
-            # A house boost carries no room ID and no duration: for one room it
-            # saves no call and silently drops the requested timer.
-            if len(real_zones) == 1 and all(
-                termination_kind((data or {}).get("termination")) == TERMINATION_TIMER
-                for data in real_zones.values()
-            ):
-                return None
             return "boost_all"
         return None
 
