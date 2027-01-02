@@ -219,7 +219,12 @@ class TadoV3Executor(TadoExecutorBase):
 
                 await self._safe_execute(
                     "bulk_resume",
-                    self.client.reset_all_zones_overlay(real_resumes),
+                    self.client.reset_all_zones_overlay(
+                        real_resumes,
+                        before_send=self._resume_guard(
+                            merged, real_resumes, allow_partial=True
+                        ),
+                    ),
                     rollback_fn=self._create_zones_rollback(
                         real_resumes, rollback_zones
                     ),

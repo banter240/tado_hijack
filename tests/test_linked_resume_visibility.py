@@ -17,11 +17,17 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 import custom_components.tado_hijack.helpers.linked_resume as lr
-from custom_components.tado_hijack.const import DEFAULT_LINKED_RESUME_DELAY_S
+from custom_components.tado_hijack.const import (
+    DEFAULT_LINKED_RESUME_DELAY_S,
+    GEN_CLASSIC,
+    GEN_X,
+)
 from custom_components.tado_hijack.helpers.api_manager import TadoApiManager
+from custom_components.tado_hijack.helpers.client import TadoHijackClient
 from custom_components.tado_hijack.helpers.offline_fallback import OfflineFallback
 from custom_components.tado_hijack.helpers.optimistic_manager import OptimisticManager
 from custom_components.tado_hijack.helpers.window_controller import WindowController
+from custom_components.tado_hijack.lib.tadox_api import TadoXApi
 from custom_components.tado_hijack.models import CommandType, TadoCommand
 
 
@@ -401,3 +407,80 @@ def test_discard_resume_keeps_a_pending_manual_overlay(
         1, power="ON", temperature=21.0, overlay_mode="room"
     )
     coord.async_set_zone_auto.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("generation", "case", "expected"),
+    [
+        (GEN_X, "single", []),
+        (GEN_X, "inferred", ["DELETE rooms/1/manualControl"]),
+        (GEN_X, "between_rooms", ["DELETE rooms/1/manualControl"]),
+        (GEN_CLASSIC, "bulk", ["DELETE overlay?rooms=1"]),
+        (GEN_X, "explicit", ["POST quickActions/resumeSchedule"]),
+        (GEN_X, "replacement", ["DELETE rooms/2/manualControl"]),
+    ],
+)
+def test_reopen_before_resume_dispatch(
+    monkeypatch: pytest.MonkeyPatch, generation: str, case: str, expected: list[str]
+) -> None:
+    """Room 2 reopens during auth or while room 1's request is in flight."""
+    coord = _linked_coord(monkeypatch)
+    _with_timer(coord, monkeypatch)
+    tracker = coord.linked_resume = lr.LinkedResume(coord)
+    coord.generation = generation
+    active = [1, 2, 3] if case == "between_rooms" else [1, 2]
+    coord.get_active_zones.return_value = active
+    coord.zones_meta = {z: SimpleNamespace(type="HEATING") for z in active}
+    coord._suppress_redundant_calls = False
+    coord.offline_fallback.active = False
+    coord.dummy_handler = None
+    coord._execute_zone_plan_refreshes = AsyncMock()
+    coord._execute_timetable_refreshes = AsyncMock()
+
+    async def refresh() -> None:
+        if case != "between_rooms":
+            tracker.drop(2)
+
+    async def reply() -> SimpleNamespace:
+        if case == "between_rooms":
+            tracker.drop(2)
+        return SimpleNamespace(status=204, headers={})
+
+    session = MagicMock()
+    session.request.return_value.__aenter__.side_effect = reply
+    client: Any = object.__new__(TadoHijackClient)
+    client._home_id = 1
+    client._headers = {}
+    client._access_token = "test"
+    client._ensure_session = lambda: session
+    client._refresh_auth = refresh
+    client.proxy_url = client.proxy_token = None
+    coord.client = client
+    coord.tadox_bridge = TadoXApi(client)
+    api = TadoApiManager(coord.hass, coord, debounce_time=0)
+    batch = []
+    rooms = [2] if case in ("single", "replacement") else [1, 2]
+    for zid in rooms:
+        assert tracker.hold(zid)
+        cmd = TadoCommand(
+            CommandType.RESUME_SCHEDULE,
+            zone_id=zid,
+            data={"hold_token": tracker._holds[zid].token},
+        )
+        batch.append((f"zone_{zid}", cmd))
+    if case == "replacement":
+        batch.append(("zone_2", TadoCommand(CommandType.RESUME_SCHEDULE, zone_id=2)))
+    if case == "explicit":
+        action = TadoCommand(CommandType.QUICK_ACTION, data={"action": "resume_all"})
+        batch.append(("x_quick_action", action))
+
+    asyncio.run(api._process_batch(batch))
+
+    sent = []
+    for call in session.request.call_args_list:
+        method = call.args[0] if call.args else call.kwargs["method"]
+        url = call.args[1] if call.args else call.kwargs["url"]
+        sent.append(f"{method} {url.split('/homes/1/')[1]}")
+    assert sent == expected
+    coord.offline_fallback.note_call_failed.assert_not_called()
+    assert coord.offline_fallback.note_reachable.call_count == len(expected)

@@ -54,7 +54,7 @@ class TadoHijackClient(Tado):
 
     async def _request(
         self,
-        uri: str | None = None,
+        uri: str | Callable[[], str] | None = None,
         endpoint: str = API_URL,
         data: dict[str, object] | None = None,
         method: HttpMethod = HttpMethod.GET,
@@ -102,16 +102,22 @@ class TadoHijackClient(Tado):
 
         return zone_states
 
-    async def reset_all_zones_overlay(self, zones: list[int]) -> None:
+    async def reset_all_zones_overlay(
+        self, zones: list[int], *, before_send: Callable[[], None] | None = None
+    ) -> None:
         """Reset overlay for multiple zones (Bulk API)."""
         if not zones:
             return
 
-        rooms_param = ",".join(str(z) for z in zones)
-        await self._request(
-            f"homes/{self._home_id}/overlay?rooms={rooms_param}",
-            method=HttpMethod.DELETE,
-        )
+        def uri() -> str:
+            if before_send is not None:
+                before_send()
+            rooms = ",".join(str(z) for z in zones)
+            return f"homes/{self._home_id}/overlay?rooms={rooms}"
+
+        if before_send is not None:
+            before_send()
+        await self._request(uri if before_send else uri(), method=HttpMethod.DELETE)
 
     async def set_all_zones_overlay(self, overlays: list[dict[str, Any]]) -> None:
         """Set overlay for multiple zones (Bulk API)."""

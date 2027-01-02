@@ -283,20 +283,26 @@ class TadoXExecutor(TadoExecutorBase):
         return None
 
     async def _run_quick_action(
-        self, action: str, rollback_zones: dict[int, Any], zone_ids: list[int]
-    ) -> None:
-        """POST one Tado X quickActions call."""
+        self, action: str, merged: dict[str, Any], zone_ids: list[int]
+    ) -> bool | None:
+        """Only a skipped quick action can be split into room requests."""
         if self.bridge is None:
-            return
+            return False
         if action == "resume_all":
-            coro = self.bridge.async_resume_all_schedules()
+            # An explicit house action is independent of any room hold.
+            guard = (
+                None
+                if merged.get("quick_action")
+                else self._resume_guard(merged, zone_ids)
+            )
+            coro = self.bridge.async_resume_all_schedules(before_send=guard)
         elif action == "boost_all":
             coro = self.bridge.async_boost_all()
         elif action == "all_off":
             coro = self.bridge.async_turn_off_all_zones()
         else:
             _LOGGER.warning("Unknown Tado X quick action '%s'", action)
-            return
+            return False
 
         def _on_success() -> None:
             if action == "resume_all":
@@ -305,10 +311,12 @@ class TadoXExecutor(TadoExecutorBase):
             self.coordinator.async_update_listeners()
 
         _LOGGER.info("Tado X: house-wide quick action '%s' (1 call)", action)
-        await self._safe_execute(
+        return await self._safe_execute(
             f"quick_action_{action}",
             coro,
-            rollback_fn=self._create_zones_rollback(zone_ids, rollback_zones)
+            rollback_fn=self._create_zones_rollback(
+                zone_ids, merged.get("rollback_zones", {})
+            )
             if zone_ids
             else None,
             success_fn=_on_success,
@@ -325,10 +333,14 @@ class TadoXExecutor(TadoExecutorBase):
         }
         rollback_zones = merged.get("rollback_zones", {})
         all_heating = self.coordinator.get_active_zones(include_heating=True)
-        if action := merged.get("quick_action") or self._infer_quick_action(
+        action = merged.get("quick_action") or self._infer_quick_action(
             real_zones, all_heating
+        )
+        # Split only a cancelled inference. A failed request may have landed.
+        if (
+            action
+            and await self._run_quick_action(action, merged, all_heating) is not None
         ):
-            await self._run_quick_action(action, rollback_zones, all_heating)
             real_zones = {
                 zone_id: data
                 for zone_id, data in real_zones.items()
@@ -347,9 +359,13 @@ class TadoXExecutor(TadoExecutorBase):
         # Remaining rooms: no house-wide endpoint covers this mix
         for zone_id, data in real_zones.items():
             if data is None:
+                if self.coordinator.offline_fallback.active:
+                    break
                 await self._safe_execute(
                     f"resume_{zone_id}",
-                    self.bridge.async_resume_schedule(zone_id),
+                    self.bridge.async_resume_schedule(
+                        zone_id, before_send=self._resume_guard(merged, [zone_id])
+                    ),
                     rollback_fn=self._create_zones_rollback([zone_id], rollback_zones),
                     success_fn=lambda zid=zone_id: (
                         self.coordinator.optimistic.clear_zone(zid)

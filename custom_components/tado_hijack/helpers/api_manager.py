@@ -555,8 +555,25 @@ class TadoApiManager:
                 format_executor_payload(merged),
             )
 
-        # Delegate execution to the Unified Executor
+        # A window can reopen during jitter, auth or another room's request.
+        # Only the last action for a room can still own a linked resume.
+        skipped: set[int] = set()
+
+        def resume_current(zone_id: int) -> bool:
+            cmd = merger.linked_resumes.get(zone_id)
+            if cmd is None or not self._hold_revoked(cmd):
+                return True
+            skipped.add(id(cmd))
+            return False
+
+        if merger.linked_resumes:
+            merged["resume_current"] = resume_current
         await self._executor.execute_batch(merged)
+        if skipped:
+            self._finish_batch([(k, c) for k, c in batch if id(c) in skipped])
+            batch = [(k, c) for k, c in batch if id(c) not in skipped]
+            if not batch:
+                return
         if self._holding():
             self.hold_commands(batch)
             return
@@ -572,7 +589,7 @@ class TadoApiManager:
                 targeted_polls=merged.get("targeted_polls") or (),
             )
         elif self.coordinator.rate_limit.is_throttled:
-            self.coordinator.rate_limit.decrement(len(commands))
+            self.coordinator.rate_limit.decrement(len(batch))
 
     async def _maybe_apply_call_jitter(self, base_delay: float = 0.5) -> None:
         """Apply a random jitter delay before an API call (Proxy only)."""

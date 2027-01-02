@@ -29,6 +29,10 @@ if TYPE_CHECKING:
 _LOGGER = get_redacted_logger(__name__)
 
 
+class _ResumeSkipped(Exception):
+    """The target changed before dispatch. No request was made."""
+
+
 class TadoExecutorBase(ABC):
     """Base class for Tado command executors.
 
@@ -41,6 +45,26 @@ class TadoExecutorBase(ABC):
         self.coordinator = coordinator
         self._jitter_percent = jitter_percent
 
+    @staticmethod
+    def _resume_guard(
+        merged: dict[str, Any], zone_ids: list[int], *, allow_partial: bool = False
+    ) -> Callable[[], None] | None:
+        """Check room holds again at dispatch. Only Classic can narrow a bulk URI."""
+        current: Callable[[int], bool] | None = merged.get("resume_current")
+        if current is None:
+            return None
+
+        def check() -> None:
+            remaining = [z for z in zone_ids if current(z)]
+            if len(remaining) == len(zone_ids):
+                return
+            if not allow_partial or not remaining:
+                raise _ResumeSkipped
+            # Classic uses this same list for the URI, success and rollback.
+            zone_ids[:] = remaining
+
+        return check
+
     async def _safe_execute(
         self,
         label: str,
@@ -48,7 +72,7 @@ class TadoExecutorBase(ABC):
         rollback_fn: Any = None,
         success_fn: Any = None,
         context: dict[str, Any] | None = None,
-    ) -> bool:
+    ) -> bool | None:
         """Execute command with error handling and optional rollback/success handlers.
 
         Args:
@@ -59,7 +83,7 @@ class TadoExecutorBase(ABC):
             context: Optional dict with context data for logging
 
         Returns:
-            True if successful, False otherwise
+            True on success, False on failure, None for a superseded resume.
 
         """
         if self.coordinator.offline_fallback.active:
@@ -82,6 +106,8 @@ class TadoExecutorBase(ABC):
 
             self.coordinator.offline_fallback.note_reachable()
             return True
+        except _ResumeSkipped:
+            return None
         except Exception as e:
             self.coordinator.offline_fallback.note_call_failed(e)
             if (
