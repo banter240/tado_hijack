@@ -364,6 +364,32 @@ def test_tadox_executor_single_room_manual_at_boost_temp_still_folds() -> None:
     bridge.async_set_manual_control.assert_not_awaited()
 
 
+def test_tadox_executor_preserves_single_room_off_timer() -> None:
+    """A timed off in the only active heating room still needs its duration."""
+    executor, coord, _bridge = _make_executor()
+    coord.get_active_zones.return_value = [3]
+    api, _captured = _api()
+    executor.bridge = api
+    overlay = build_overlay_data(
+        zone_id=3,
+        zones_meta={3: _heating_zone()},
+        power="OFF",
+        duration=20,
+        overlay_mode="timer",
+    )
+
+    asyncio.run(executor._execute_zone_actions({"zones": {3: overlay}}))
+
+    api._request.assert_awaited_once_with(
+        "POST",
+        "rooms/3/manualControl",
+        json_data={
+            "setting": {"power": "OFF", "isBoost": False},
+            "termination": {"type": "TIMER", "durationInSeconds": 1200},
+        },
+    )
+
+
 def test_tadox_executor_never_folds_boost_into_quick_action() -> None:
     """S1 regression: isBoost zones keep their per-room manualControl.
 
