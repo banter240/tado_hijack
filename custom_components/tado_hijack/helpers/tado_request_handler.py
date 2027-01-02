@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import http
 import time
+from collections.abc import Callable
 from typing import Any, cast
 
 from aiohttp import ClientResponseError
@@ -48,7 +49,7 @@ class TadoRequestHandler:
     async def robust_request(
         self,
         instance: Tado,
-        uri: str | None = None,
+        uri: str | Callable[[], str] | None = None,
         endpoint: str = API_URL,
         data: dict[str, object] | None = None,
         method: HttpMethod = HttpMethod.GET,
@@ -62,10 +63,14 @@ class TadoRequestHandler:
         for custom request handling. If tadoasync changes these internals, errors will
         be logged and handled gracefully.
         """
-        is_auth_request = bool(uri and ("oauth/token" in uri or "oauth2/device" in uri))
+        is_auth_request = isinstance(uri, str) and (
+            "oauth/token" in uri or "oauth2/device" in uri
+        )
 
         await self._refresh_auth_if_needed(instance, proxy_url, is_auth_request)
 
+        if callable(uri):
+            uri = uri()
         url = self._build_url(uri, endpoint, proxy_url, proxy_token)
         access_token = self._get_access_token(instance, proxy_url, is_auth_request)
         headers = self._build_headers(access_token, method, bool(proxy_url))

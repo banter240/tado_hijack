@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import http
 import time
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from aiohttp import ClientResponseError, ClientTimeout
@@ -76,6 +77,8 @@ class TadoXApi:
         endpoint: str,
         json_data: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
+        *,
+        before_send: Callable[[], None] | None = None,
     ) -> Any:
         """Perform an authenticated request to Hops API.
 
@@ -84,6 +87,7 @@ class TadoXApi:
             endpoint: API endpoint path (without base URL or home_id)
             json_data: Optional JSON payload
             params: Optional query parameters
+            before_send: Recheck a delayed resume across the auth wait.
 
         Returns:
             Parsed JSON response or success dict
@@ -95,7 +99,11 @@ class TadoXApi:
             - _headers: Get User-Agent
 
         """
+        if before_send is not None:
+            before_send()
         await self._tado._refresh_auth()
+        if before_send is not None:
+            before_send()
 
         url = f"{HOPS_BASE_URL}/homes/{self._home_id}/{endpoint}"
         _LOGGER.debug(
@@ -229,9 +237,13 @@ class TadoXApi:
             "POST", f"rooms/{room_id}/manualControl", json_data=payload
         )
 
-    async def async_resume_schedule(self, room_id: int) -> Any:
+    async def async_resume_schedule(
+        self, room_id: int, *, before_send: Callable[[], None] | None = None
+    ) -> Any:
         """Delete manual control and resume schedule."""
-        return await self._request("DELETE", f"rooms/{room_id}/manualControl")
+        return await self._request(
+            "DELETE", f"rooms/{room_id}/manualControl", before_send=before_send
+        )
 
     async def async_set_room_schedule(
         self, room_id: int, payload: dict[str, Any]
@@ -303,9 +315,13 @@ class TadoXApi:
         """Activate boost mode for all rooms."""
         return await self._request("POST", "quickActions/boost")
 
-    async def async_resume_all_schedules(self) -> Any:
+    async def async_resume_all_schedules(
+        self, *, before_send: Callable[[], None] | None = None
+    ) -> Any:
         """Resume schedule for all rooms."""
-        return await self._request("POST", "quickActions/resumeSchedule")
+        return await self._request(
+            "POST", "quickActions/resumeSchedule", before_send=before_send
+        )
 
     async def async_turn_off_all_zones(self) -> Any:
         """Turn off all rooms (frost protection mode)."""

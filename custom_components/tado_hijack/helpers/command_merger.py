@@ -63,6 +63,7 @@ class CommandMerger:
         """Initialize the merger."""
         self.zones_meta = zones_meta
         self.zones: dict[int, dict[str, Any] | None] = {}
+        self.linked_resumes: dict[int, TadoCommand] = {}
         self.child_locks: dict[str, bool] = {}
         self.offsets: dict[str, float] = {}
         self.away_temps: dict[int, float | None] = {}
@@ -289,9 +290,14 @@ class CommandMerger:
     def _merge_resume(self, cmd: TadoCommand) -> None:
         if cmd.zone_id is not None:
             self.zones[cmd.zone_id] = None
+            if cmd.data and "hold_token" in cmd.data:
+                self.linked_resumes[cmd.zone_id] = cmd
+            else:
+                self.linked_resumes.pop(cmd.zone_id, None)
             if cmd.rollback_context:
                 self.rollback_zones.setdefault(cmd.zone_id, cmd.rollback_context)
         else:
+            self.linked_resumes.clear()
             for zid in self.zones_meta:
                 self.zones[zid] = None
                 # Bulk resume doesn't support individual rollback context in this command structure
@@ -317,6 +323,7 @@ class CommandMerger:
 
     def _apply_overlay(self, zone_id: int, data: dict[str, Any]) -> None:
         """Deep merge overlay settings for a zone."""
+        self.linked_resumes.pop(zone_id, None)
         current = self.zones.get(zone_id)
         if current is None:
             self.zones[zone_id] = data
